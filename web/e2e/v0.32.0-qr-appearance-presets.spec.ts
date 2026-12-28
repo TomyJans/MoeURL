@@ -264,6 +264,8 @@ async function expectControlsInViewport(page: Page, dialog: Locator, text: (type
   ]
   await expect(dialog.getByText(text.title, { exact: true })).toBeInViewport({ ratio: 1 })
   for (const control of controls) {
+    await control.focus()
+    await expect(control).toBeFocused()
     await expect(control).toBeInViewport({ ratio: 1 })
     const box = await control.boundingBox()
     expect(box).not.toBeNull()

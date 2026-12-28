@@ -262,7 +262,8 @@ watch(
   gap: 8px;
   min-height: 0;
   overflow-y: auto;
-  scroll-padding-block: 8px;
+  padding-block-end: 16px;
+  scroll-padding-block: 16px;
 }
 
 .short-link-qr-dialog__preview {
