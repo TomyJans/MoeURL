@@ -68,7 +68,7 @@ for (const width of [1280, 390]) {
         await groupCell.scrollIntoViewIfNeeded()
         // A collapsed table border may clip subpixel geometry, not the group text.
         await expect(groupCell).toBeInViewport({ ratio: 0.99 })
-        await expect(groupCell.locator('.user-table__group-set').first().locator('span')).toHaveText(groupTitles.user)
+        await expect(groupCell.getByTestId('console-user-groups').locator('.user-table__group-set').first().locator('span')).toHaveText(groupTitles.user)
         await page.locator('.user-table > .v-table__wrapper').evaluate(element => { element.scrollLeft = 0 })
       }
       await capture(page, info, 'batch-membership-selection-' + width)
@@ -114,7 +114,8 @@ for (const width of [1280, 390]) {
           await info.attach('batch-summary-clipping-' + width, { path, contentType: 'image/png' })
           throw error
         }
-        await expect(item).toContainText(width === 1280 ? 'User' : '普通用户')
+        // Built-in group names are server-managed content, not interface translations.
+        await expect(item.locator('span')).toHaveText(groupTitles.user)
       }
       await summary.evaluate(element => { element.scrollTop = 0 })
       await expect(dialog.getByRole('button', { name: saveName })).toBeInViewport({ ratio: 1 })
