@@ -1,10 +1,14 @@
 # 开发进度与能力清单
 
-## 当前实施（2026-11-29，v0.94.0）
+## 当前实施（2026-12-28，v0.95.0）
+
+[v0.95.0 OIDC 自动组映射](scope-v0.95.0.md)的范围与设计已批准，当前处于实现阶段。Claim 合同接受经验证 ID Token 顶层的单个非空字符串或字符串数组，并按批准限制执行解析。工作树含未提交实现，当前不据文件状态宣称功能或门禁完成。v0.94.0 历史验收缺口保持未完成，且不阻塞本版独立实施；不得回填历史证据。准确任务与验收状态见[任务清单](../implementation/v0.95.0-tasks.md)和[验收记录](../implementation/v0.95.0-acceptance.md)。
+
+## v0.94.0 历史实施记录（2026-11-29）
 
 v0.93.0 [自定义组批量成员迁移](scope-v0.93.0.md)已由 PR #424 正常 squash 合并为 `ca25239d377900f2c681006425e1b27ed96196f4`；tree `af4f2bcbe113b1980d46686344fbb2a03491303e`、唯一 parent `1863adae48237883ec1d4c26ec7323d167b88267` 经 GitHub 元数据与独立 fetch 核验。准确 head `bbc2ce576132bd7cf17b8ad42d9c3172f3d85783` 的真实 CodeRabbit source／covered SHA 一致、无 actionable comments；本地验证、归档及清理边界见[v0.93 验收](../implementation/v0.93.0-acceptance.md)。whole-owned ZIP SHA-256 `30B220F2D506EAD3016451BF6B8D12B499E9064EAF5320073F69A2A4C3A9FA87`；41 个源成员逐项核验，离线恢复及 `git fsck --full` 通过。v0.93.0 未正式发布；不查 CI/checks、不发布部署、不触碰 PR #240/#266/#267。
 
-当前 [v0.94.0 多组补充授权](scope-v0.94.0.md)的 Task 1–4 均已实现并按记录的本地门禁完成验证。Task 3 Resolver、账号／域名、短链 consumers 与 resolver-only 域名查询由 PR #431/#432/#433/#436 合入；Task 4 管理 UI 由 PR #435 合入。PR #435 squash merge `d6c02d41c1b451e98c4f1917655c529b87b335b0` 的 tree、唯一 parent 与 GitHub 签名验证已核实；CodeRabbit 的验收证据 Minor 已修正并关闭 thread。whole-owned 归档逐项 hash／长度、离线恢复和 `git fsck --full` 通过。当前 master HEAD `3813e8247dddfdffa7e9c434532a5c84f09c577f` 的 [Check Code run #1430](https://github.com/TomyJans/MoeURL/actions/runs/52272880943)（run ID `52272880943`）为 success，15/15 jobs 通过，包含 Backend Security 的 SQLC generated-files 校验；它只证明当前 master HEAD，不回填 PR #435 历史候选 `6482dbd9` 的目标 CI。Task 4 实现前 RED 记录、最终 PR #435 head 的精确 CodeRabbit 覆盖、剩余 worktree 空目录清理及 v0.94 历史候选整版验收仍按验收清单保持未完成；正式发布与部署未验收。详细本地运行身份及证据边界见[验收](../implementation/v0.94.0-acceptance.md)。
+当前 [v0.94.0 多组补充授权](scope-v0.94.0.md)的 Task 1–4 均已实现并按记录的本地门禁完成验证。Task 3 Resolver、账号／域名、短链 consumers 与 resolver-only 域名查询由 PR #431/#432/#433/#436 合入；Task 4 管理 UI 由 PR #435 合入。PR #435 squash merge `d6c02d41c1b451e98c4f1917655c529b87b335b0` 的 tree、唯一 parent 与 GitHub 签名验证已核实；CodeRabbit 的验收证据 Minor 已修正并关闭 thread。whole-owned 归档逐项 hash／长度、离线恢复和 `git fsck --full` 通过。GitHub Actions 的 [Check Code run #1430](https://github.com/TomyJans/MoeURL/actions/runs/52272880943)（run ID `52272880943`）实际验证 head `3813e8247dddfdffa7e9c434532a5c84f09c577f`，结果为 success，15/15 jobs 通过，包含 Backend Security 的 SQLC generated-files 校验。该 head 是 PR #438 合并提交；之后的文档证据补记提交为 `98c3c419`，不在 run #1430 的验证范围内。该 CI 不回填 PR #435 历史候选 `6482dbd9` 的目标 CI。Task 4 实现前 RED 记录、最终 PR #435 head 的精确 CodeRabbit 覆盖、剩余 worktree 空目录清理及 v0.94 历史候选整版验收仍按验收清单保持未完成；正式发布与部署未验收。详细本地运行身份及证据边界见[验收](../implementation/v0.94.0-acceptance.md)。
 
 ## 最近完成（2026-11-25，v0.92.0）
 

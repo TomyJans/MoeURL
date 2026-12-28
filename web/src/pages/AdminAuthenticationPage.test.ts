@@ -14,6 +14,7 @@ import { ApiClientError } from '@/shared/api/client'
 import { componentStubs } from '@/test/component-stubs'
 
 import AdminAuthenticationPage from './AdminAuthenticationPage.vue'
+import { canReloadSelectedProvider } from './can-reload-selected-provider'
 
 const PROVIDER_CONFLICT_CODE = 340102
 
@@ -38,6 +39,9 @@ vi.mock('@/entities/oidc/api', async (importOriginal) => {
     updateOIDCProvider: vi.fn(),
   }
 })
+vi.mock('@/entities/user-group/api', () => ({
+  listUserGroups: vi.fn(async () => ({ groups: [], permissions: [], presets: [] })),
+}))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: () => ({ invalidateQueries: state.invalidateQueries, setQueryData: state.setQueryData }),
@@ -74,6 +78,7 @@ const company: OIDCProvider = {
   clientId: 'moeurl',
   clientSecretConfigured: true,
   allowedEmailDomains: ['example.com'],
+  groupMapping: { enabled: true, claimName: 'groups', mappings: [] },
   enabled: true,
   callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback',
   updatedAt: '2026-09-11T00:00:00Z',
@@ -122,6 +127,14 @@ beforeEach(() => {
 })
 
 describe('AdminAuthenticationPage', () => {
+  it('permits reload only for a conflicted provider while no mutation is pending', () => {
+    const conflicted = new Set(['provider-id'])
+    expect(canReloadSelectedProvider(false, 'provider-id', conflicted)).toBe(true)
+    expect(canReloadSelectedProvider(true, 'provider-id', conflicted)).toBe(false)
+    expect(canReloadSelectedProvider(false, undefined, conflicted)).toBe(false)
+    expect(canReloadSelectedProvider(false, 'other-provider', conflicted)).toBe(false)
+  })
+
   it('exposes the selected provider while retaining its editable draft', async () => {
     mountPage()
     const companyButton = screen.getByRole('button', { name: /Company SSO/ })
@@ -181,6 +194,25 @@ describe('AdminAuthenticationPage', () => {
     expect(createOIDCProvider).toHaveBeenCalledWith(expect.objectContaining({ key: 'new-team', clientSecret: 'top-secret', allowedEmailDomains: ['example.com'] }))
     await waitFor(() => expect(screen.queryByDisplayValue('top-secret')).toBeNull())
     expect(screen.getByText('oidc.saveSuccess')).toBeTruthy()
+  })
+
+  it('renders and validates the OIDC group mapping editor before saving', async () => {
+    mountPage()
+    await fireEvent.click(screen.getByRole('button', { name: 'oidc.addProvider' }))
+    await fireEvent.update(screen.getByLabelText('oidc.key'), 'new-team')
+    await fireEvent.update(screen.getByLabelText('oidc.displayName'), 'New Team')
+    await fireEvent.update(screen.getByLabelText('oidc.issuerUrl'), 'https://team.example.com')
+    await fireEvent.update(screen.getByLabelText('oidc.clientId'), 'client')
+    await fireEvent.update(screen.getByLabelText('oidc.clientSecret'), 'top-secret')
+    await fireEvent.update(screen.getByLabelText('oidc.allowedDomains'), 'example.com')
+    await fireEvent.click(screen.getByTestId('oidc-group-mapping-enabled'))
+    expect(screen.getByTestId('oidc-group-mapping')).toBeTruthy()
+    const claimInput = screen.getByTestId('oidc-group-mapping-claim').querySelector('input') as HTMLElement
+    await fireEvent.update(claimInput, 'roles')
+    await fireEvent.update(claimInput, '')
+    await fireEvent.click(screen.getByRole('button', { name: 'oidc.save' }))
+    expect(createOIDCProvider).not.toHaveBeenCalled()
+    expect(screen.getByText('oidc.saveFailed')).toBeTruthy()
   })
 
   it('prevents starting another provider draft while a create request is pending', async () => {
@@ -281,7 +313,7 @@ describe('AdminAuthenticationPage', () => {
     expect(screen.getByDisplayValue('My draft')).toBeTruthy()
   })
 
-  it('retries a conflicting update using the refreshed revision while retaining the draft', async () => {
+  it('blocks a stale draft after conflict until the latest provider is explicitly reloaded', async () => {
     const latest = { ...company, displayName: 'Server value', updatedAt: '2026-09-11T01:00:00Z' }
     vi.mocked(updateOIDCProvider).mockRejectedValueOnce(new ApiClientError(PROVIDER_CONFLICT_CODE, 'conflict'))
     state.refetch.mockImplementation(async () => {
@@ -294,9 +326,21 @@ describe('AdminAuthenticationPage', () => {
     await waitFor(() => expect(screen.getByText('oidc.conflict')).toBeTruthy())
     await waitFor(() => expect(state.mutationPending.value).toBe(false))
     expect(screen.getByDisplayValue('My draft')).toBeTruthy()
+    const saveButton = screen.getByRole('button', { name: 'oidc.save' }) as HTMLButtonElement
+    expect(saveButton.disabled).toBe(true)
+    expect(updateOIDCProvider).toHaveBeenCalledOnce()
+
+    state.mutationPending.value = true
+    await fireEvent.click(screen.getByRole('button', { name: 'oidc.reloadLatest' }))
+    state.mutationPending.value = false
+    await nextTick()
+    await fireEvent.click(screen.getByRole('button', { name: 'oidc.reloadLatest' }))
+    expect(screen.getByDisplayValue('Server value')).toBeTruthy()
+    expect(saveButton.disabled).toBe(false)
+    await fireEvent.update(screen.getByLabelText('oidc.displayName'), 'Merged after reload')
     await fireEvent.click(screen.getByRole('button', { name: 'oidc.save' }))
     await waitFor(() => expect(updateOIDCProvider).toHaveBeenCalledTimes(2))
-    expect(vi.mocked(updateOIDCProvider).mock.calls[1]?.[0]).toMatchObject({ expectedUpdatedAt: latest.updatedAt, displayName: 'My draft' })
+    expect(vi.mocked(updateOIDCProvider).mock.calls[1]?.[0]).toMatchObject({ expectedUpdatedAt: latest.updatedAt, displayName: 'Merged after reload' })
   })
 
   it('uses a later successful query after conflict refetch fails without replacing a dirty draft', async () => {
@@ -315,9 +359,10 @@ describe('AdminAuthenticationPage', () => {
     expect(screen.getByDisplayValue('My draft')).toBeTruthy()
     state.queryData.value = { providers: [latest, team] }
     await nextTick()
-    await fireEvent.click(screen.getByRole('button', { name: 'oidc.save' }))
-    await waitFor(() => expect(updateOIDCProvider).toHaveBeenCalledTimes(2))
-    expect(vi.mocked(updateOIDCProvider).mock.calls[1]?.[0]).toMatchObject({ expectedUpdatedAt: latest.updatedAt, displayName: 'My draft' })
+    expect((screen.getByRole('button', { name: 'oidc.save' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(updateOIDCProvider).toHaveBeenCalledOnce()
+    await fireEvent.click(screen.getByRole('button', { name: 'oidc.reloadLatest' }))
+    expect(screen.getByDisplayValue('Server value')).toBeTruthy()
   })
 
   it('refreshes a clean editor after a conflicting update', async () => {

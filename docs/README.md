@@ -1,10 +1,14 @@
 # MoeURL 文档中心
 
-## 当前开发（2026-11-29，v0.94.0）
+## 当前实施入口（2026-12-28，v0.95.0）
+
+[v0.95.0 OIDC 自动组映射](product/scope-v0.95.0.md)及其[设计](specs/2026-12-28-v0.95.0-oidc-group-mapping-design.md)已批准，当前处于实现阶段。批准合同接受 ID Token 顶层 claim 的单个非空字符串或字符串数组，v0.94.0 历史验收缺口继续保留为未完成且不阻塞本版独立实施。当前工作树有未提交实现，尚不能据此宣称整版完成；任务与证据边界见[计划](implementation/v0.95.0-plan.md)、[任务](implementation/v0.95.0-tasks.md)和[验收](implementation/v0.95.0-acceptance.md)。
+
+## v0.94.0 历史状态（2026-11-29）
 
 [v0.93.0 自定义组批量成员迁移](product/scope-v0.93.0.md)已由 PR #424 正常 squash 合并为 `ca25239d377900f2c681006425e1b27ed96196f4`；tree `af4f2bcbe113b1980d46686344fbb2a03491303e`、唯一 parent `1863adae48237883ec1d4c26ec7323d167b88267` 经 GitHub 元数据与独立 fetch 核验。准确 head `bbc2ce576132bd7cf17b8ad42d9c3172f3d85783` 的 CodeRabbit source／covered SHA 一致，结论无 actionable comments；本地门禁、Playwright fallback 和限制见[验收](implementation/v0.93.0-acceptance.md)。whole-owned 归档为 30,743,854 bytes、SHA-256 `30B220F2D506EAD3016451BF6B8D12B499E9064EAF5320073F69A2A4C3A9FA87`，41 个成员逐项 hash／长度、离线 bundle 恢复及 `git fsck --full` 均已核验；feature 分支、远端分支、专属 worktree 和 PR attachment 已清理。未查 CI、不发布部署、不触碰 PR #240/#266/#267。
 
-当前 [v0.94.0 多组补充授权](product/scope-v0.94.0.md)的 Task 1–4 已实现并完成记录的本地验证；PR #431/#432/#433/#436 后端切片及 PR #435 管理 UI 均已正常合并。PR #435 squash merge 为 `d6c02d41c1b451e98c4f1917655c529b87b335b0`，tree `5ed34eddb473d6f825ad48e4886e133a97e1085b`、唯一 parent `16f3ea8440357583f62c94f7bf3876525d37c206`，GitHub 签名验证为 valid。CodeRabbit 指出的验收证据 Minor 已在 `6482dbd9` 修正并关闭 thread；whole-owned ZIP 75 项（73 个 payload）逐项 hash／长度核验、离线 bundle 恢复与 `git fsck --full` 均通过。当前 master HEAD `3813e8247dddfdffa7e9c434532a5c84f09c577f` 的 [Check Code run #1430](https://github.com/TomyJans/MoeURL/actions/runs/52272880943)（run ID `52272880943`）为 success，15/15 jobs 通过，包含 SQLC generated-files 校验；这是 PR #438 文档收口后的当前 master 证据，不回填 PR #435 历史候选的目标 CI 或 v0.94 整版验收。Task 4 RED、精确最终 head review 与历史最终候选整版验收等剩余项见[任务](implementation/v0.94.0-tasks.md)，准确验证身份见[验收](implementation/v0.94.0-acceptance.md)。
+当前 [v0.94.0 多组补充授权](product/scope-v0.94.0.md)的 Task 1–4 已实现并完成记录的本地验证；PR #431/#432/#433/#436 后端切片及 PR #435 管理 UI 均已正常合并。PR #435 squash merge 为 `d6c02d41c1b451e98c4f1917655c529b87b335b0`，tree `5ed34eddb473d6f825ad48e4886e133a97e1085b`、唯一 parent `16f3ea8440357583f62c94f7bf3876525d37c206`，GitHub 签名验证为 valid。CodeRabbit 指出的验收证据 Minor 已在 `6482dbd9` 修正并关闭 thread；whole-owned ZIP 75 项（73 个 payload）逐项 hash／长度核验、离线 bundle 恢复与 `git fsck --full` 均通过。GitHub Actions 的 [Check Code run #1430](https://github.com/TomyJans/MoeURL/actions/runs/52272880943)（run ID `52272880943`）实际验证 head `3813e8247dddfdffa7e9c434532a5c84f09c577f`，结果为 success，15/15 jobs 通过，包含 SQLC generated-files 校验。该 head 是 PR #438 合并提交；之后的文档证据补记提交为 `98c3c419`，不在 run #1430 的验证范围内。此 CI 证据不回填 PR #435 历史候选的目标 CI 或 v0.94 整版验收。Task 4 RED、精确最终 head review 与历史最终候选整版验收等剩余项见[任务](implementation/v0.94.0-tasks.md)，准确验证身份见[验收](implementation/v0.94.0-acceptance.md)。
 
 v0.93.0 文档入口：[范围](product/scope-v0.93.0.md)、[设计](superpowers/specs/2026-11-25-v0.93.0-custom-group-batch-design.md)、[实施计划](superpowers/plans/2026-11-25-v0.93.0-custom-group-batch-plan.md)及[验收](implementation/v0.93.0-acceptance.md)。
 

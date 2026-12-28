@@ -1,0 +1,133 @@
+package oidc
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+const (
+	maxOIDCGroupClaimNameRunes = 128
+	maxOIDCGroupMappings       = 100
+	maxOIDCExternalGroupRunes  = 256
+	maxOIDCClaimGroups         = 100
+)
+
+// GroupMappingConfig is the provider-scoped, administrator-controlled mapping.
+// GroupKey is a canonical custom-group UUID; builtin groups are never accepted.
+type GroupMappingConfig struct {
+	Enabled   bool               `json:"enabled"`
+	ClaimName string             `json:"claimName"`
+	Mappings  []GroupMappingRule `json:"mappings"`
+}
+
+type GroupMappingRule struct {
+	ExternalValue string `json:"externalValue"`
+	GroupKey      string `json:"groupKey"`
+}
+
+func normalizeGroupMapping(input GroupMappingConfig) (GroupMappingConfig, error) {
+	result := GroupMappingConfig{Enabled: input.Enabled, ClaimName: input.ClaimName}
+	if !utf8.ValidString(result.ClaimName) || utf8.RuneCountInString(result.ClaimName) > maxOIDCGroupClaimNameRunes || hasControl(result.ClaimName) {
+		return GroupMappingConfig{}, ErrInvalidInput
+	}
+	if result.Enabled && result.ClaimName == "" {
+		return GroupMappingConfig{}, ErrInvalidInput
+	}
+	if len(input.Mappings) > maxOIDCGroupMappings {
+		return GroupMappingConfig{}, ErrInvalidInput
+	}
+	seenValues := make(map[string]struct{}, len(input.Mappings))
+	result.Mappings = make([]GroupMappingRule, 0, len(input.Mappings))
+	for _, mapping := range input.Mappings {
+		value := mapping.ExternalValue
+		groupKey := mapping.GroupKey
+		id, err := uuid.Parse(groupKey)
+		if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > maxOIDCExternalGroupRunes || hasControl(value) || err != nil || id == uuid.Nil || id.String() != groupKey {
+			return GroupMappingConfig{}, ErrInvalidInput
+		}
+		if _, exists := seenValues[value]; exists {
+			return GroupMappingConfig{}, ErrInvalidInput
+		}
+		seenValues[value] = struct{}{}
+		result.Mappings = append(result.Mappings, GroupMappingRule{ExternalValue: value, GroupKey: groupKey})
+	}
+	slices.SortFunc(result.Mappings, func(left, right GroupMappingRule) int {
+		return strings.Compare(left.ExternalValue, right.ExternalValue)
+	})
+	return result, nil
+}
+
+func decodeGroupMapping(data []byte) (GroupMappingConfig, error) {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return GroupMappingConfig{}, nil
+	}
+	var config GroupMappingConfig
+	if err := json.Unmarshal(data, &config); err != nil {
+		return GroupMappingConfig{}, err
+	}
+	return normalizeGroupMapping(config)
+}
+
+func extractGroupClaim(raw json.RawMessage, claimName string) ([]string, error) {
+	if claimName == "" || !utf8.Valid(raw) {
+		return nil, ErrLoginFailed
+	}
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, ErrLoginFailed
+	}
+	var values []string
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var value string
+		if err := json.Unmarshal(trimmed, &value); err != nil {
+			return nil, ErrLoginFailed
+		}
+		values = []string{value}
+	} else if err := json.Unmarshal(trimmed, &values); err != nil || len(values) == 0 || len(values) > maxOIDCClaimGroups {
+		return nil, ErrLoginFailed
+	}
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > maxOIDCExternalGroupRunes || hasControl(value) {
+			return nil, ErrLoginFailed
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	slices.Sort(result)
+	return result, nil
+}
+
+func hasControl(value string) bool {
+	return strings.IndexFunc(value, unicode.IsControl) >= 0
+}
+
+func mappingByExternalValue(config GroupMappingConfig) map[string]string {
+	result := make(map[string]string, len(config.Mappings))
+	for _, mapping := range config.Mappings {
+		result[mapping.ExternalValue] = mapping.GroupKey
+	}
+	return result
+}
+
+func validateMappingTarget(groupKey string, builtin bool) error {
+	if builtin || groupKey == "" {
+		return errors.New("OIDC group mapping target must be a custom group")
+	}
+	id, err := uuid.Parse(groupKey)
+	if err != nil || id == uuid.Nil || id.String() != groupKey {
+		return errors.New("OIDC group mapping target is invalid")
+	}
+	return nil
+}

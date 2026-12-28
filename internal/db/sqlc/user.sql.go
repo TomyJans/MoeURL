@@ -192,6 +192,7 @@ where key = $1 and builtin = false
 		select 1 from app_user_group_membership
 		where app_user_group_membership.user_group_id = user_group.id
 	)
+	and not exists (select 1 from oidc_provider_group_mapping_target where user_group_id = user_group.id)
 	and not exists (select 1 from app_user where app_user.group_id = user_group.id)
 returning id, key, name, description, permissions, builtin, created_at, updated_at, default_domain_id
 `
@@ -264,6 +265,39 @@ func (q *Queries) GetAppUserMetaByID(ctx context.Context, id pgtype.UUID) (GetAp
 	var i GetAppUserMetaByIDRow
 	err := row.Scan(&i.ID, &i.Builtin, &i.DeletedAt)
 	return i, err
+}
+
+const getEffectiveSupplementalUserGroupsByID = `-- name: GetEffectiveSupplementalUserGroupsByID :many
+select user_group.key, user_group.name
+from app_user_effective_supplemental_group membership
+join user_group on user_group.id = membership.user_group_id
+where membership.user_id = $1
+order by user_group.key
+`
+
+type GetEffectiveSupplementalUserGroupsByIDRow struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+func (q *Queries) GetEffectiveSupplementalUserGroupsByID(ctx context.Context, userID pgtype.UUID) ([]GetEffectiveSupplementalUserGroupsByIDRow, error) {
+	rows, err := q.db.Query(ctx, getEffectiveSupplementalUserGroupsByID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetEffectiveSupplementalUserGroupsByIDRow{}
+	for rows.Next() {
+		var i GetEffectiveSupplementalUserGroupsByIDRow
+		if err := rows.Scan(&i.Key, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getSupplementalUserGroupKeysByUserID = `-- name: GetSupplementalUserGroupKeysByUserID :many
@@ -516,9 +550,9 @@ select user_group.id, user_group.key, user_group.name, user_group.description,
 	 from app_user
 	 where app_user.group_id = user_group.id
 		or exists (
-			select 1 from app_user_group_membership
-			where app_user_group_membership.user_id = app_user.id
-				and app_user_group_membership.user_group_id = user_group.id
+			select 1 from app_user_effective_supplemental_group
+			where app_user_effective_supplemental_group.user_id = app_user.id
+				and app_user_effective_supplemental_group.user_group_id = user_group.id
 		)
 	) as member_count
 from user_group

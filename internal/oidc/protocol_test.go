@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -113,7 +114,7 @@ func TestStandardProtocolVerifiesSignedIDTokenClaims(t *testing.T) {
 			raw, signErr := jwt.Signed(signer).Claims(map[string]any{
 				"iss": server.URL, "aud": "client-id", "sub": "subject", "exp": time.Now().Add(time.Hour).Unix(),
 				"iat": time.Now().Add(-time.Minute).Unix(), "nonce": "nonce", "email": "person@example.com",
-				"email_verified": true, "name": "Person",
+				"email_verified": true, "name": "Person", "groups": []string{"Support", "staff", "Support"},
 			}).Serialize()
 			if signErr != nil {
 				t.Fatalf("sign ID token: %v", signErr)
@@ -131,11 +132,12 @@ func TestStandardProtocolVerifiesSignedIDTokenClaims(t *testing.T) {
 
 	claims, err := NewStandardProtocol(server.Client()).ExchangeAndVerify(t.Context(), RuntimeProvider{
 		IssuerURL: server.URL, ClientID: "client-id", ClientSecret: "secret", TokenEndpoint: server.URL + "/token", JWKSURI: server.URL + "/jwks",
+		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "groups"},
 	}, "https://links.example.com/callback", "code", "verifier")
 	if err != nil {
 		t.Fatalf("exchange signed ID token: %v", err)
 	}
-	if claims.Subject != "subject" || claims.Email != "person@example.com" || !claims.EmailVerified || claims.Nonce != "nonce" {
+	if claims.Subject != "subject" || claims.Email != "person@example.com" || !claims.EmailVerified || claims.Nonce != "nonce" || !reflect.DeepEqual(claims.Groups, []string{"Support", "staff"}) {
 		t.Fatalf("verified claims = %#v", claims)
 	}
 }

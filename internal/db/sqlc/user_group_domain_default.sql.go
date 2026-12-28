@@ -40,7 +40,7 @@ left join domain d on d.id = g.default_domain_id and d.enabled and d.purpose = '
       where dg.domain_id = d.id
         and dg.user_group_id in (
             select u2.group_id from app_user u2 where u2.id = u.id
-            union select membership.user_group_id from app_user_group_membership membership where membership.user_id = u.id
+            union select membership.user_group_id from app_user_effective_supplemental_group membership where membership.user_id = u.id
         )
   )
 where u.id = $1 and u.status = 'active' and u.deleted_at is null

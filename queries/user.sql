@@ -38,9 +38,9 @@ select user_group.id, user_group.key, user_group.name, user_group.description,
 	 from app_user
 	 where app_user.group_id = user_group.id
 		or exists (
-			select 1 from app_user_group_membership
-			where app_user_group_membership.user_id = app_user.id
-				and app_user_group_membership.user_group_id = user_group.id
+			select 1 from app_user_effective_supplemental_group
+			where app_user_effective_supplemental_group.user_id = app_user.id
+				and app_user_effective_supplemental_group.user_group_id = user_group.id
 		)
 	) as member_count
 from user_group
@@ -75,6 +75,7 @@ where key = $1 and builtin = false
 		select 1 from app_user_group_membership
 		where app_user_group_membership.user_group_id = user_group.id
 	)
+	and not exists (select 1 from oidc_provider_group_mapping_target where user_group_id = user_group.id)
 	and not exists (select 1 from app_user where app_user.group_id = user_group.id)
 returning id, key, name, description, permissions, builtin, created_at, updated_at, default_domain_id;
 
@@ -150,6 +151,13 @@ where user_id = $1;
 -- name: CreateSupplementalUserGroupMembership :exec
 insert into app_user_group_membership (user_id, user_group_id)
 values ($1, $2);
+
+-- name: GetEffectiveSupplementalUserGroupsByID :many
+select user_group.key, user_group.name
+from app_user_effective_supplemental_group membership
+join user_group on user_group.id = membership.user_group_id
+where membership.user_id = $1
+order by user_group.key;
 
 -- name: UpdateAppUserMembershipRevision :one
 update app_user

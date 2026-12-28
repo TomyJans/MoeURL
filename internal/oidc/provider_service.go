@@ -80,11 +80,24 @@ type providerStore interface {
 	SoftDeleteOIDCProvider(context.Context, sqlc.SoftDeleteOIDCProviderParams) (sqlc.OidcProvider, error)
 }
 
+// groupMappingTargetValidator is implemented by the database-backed store once
+// the OIDC group-mapping queries are generated. Keeping it optional preserves
+// compatibility with narrow test stores that never submit mappings.
+type groupMappingTargetValidator interface {
+	ValidateOIDCGroupMappingTargets(context.Context, []string) (bool, error)
+}
+
 // transactionalProviderStore serializes namespace changes with identity binding on the provider row.
 type transactionalProviderStore struct {
 	*sqlc.Queries
 	pool        *pgxpool.Pool
 	loginPolicy ProviderLoginPolicy
+}
+
+// ValidateOIDCGroupMappingTargets adapts SQLC's nullable boolean to the service store contract.
+func (s *transactionalProviderStore) ValidateOIDCGroupMappingTargets(ctx context.Context, groupKeys []string) (bool, error) {
+	valid, err := s.Queries.ValidateOIDCGroupMappingTargets(ctx, groupKeys)
+	return valid.Valid && valid.Bool, err
 }
 
 // CreateOIDCProvider uses the same actor-bound transaction boundary as provider changes.
@@ -272,6 +285,13 @@ func (s *ProviderService) Create(ctx context.Context, actor auth.CurrentUser, in
 	if err != nil || len(input.ClientSecret) == 0 || len(input.ClientSecret) > maxClientSecretBytes {
 		return ProviderResult{}, ErrInvalidInput
 	}
+	groupMapping, err := normalizeGroupMapping(input.GroupMapping)
+	if err != nil {
+		return ProviderResult{}, ErrInvalidInput
+	}
+	if err := s.validateGroupMappingTargets(ctx, groupMapping); err != nil {
+		return ProviderResult{}, err
+	}
 	providerID := uuid.New()
 	metadata, err := s.discover(ctx, normalized.IssuerURL)
 	if err != nil {
@@ -285,11 +305,15 @@ func (s *ProviderService) Create(ctx context.Context, actor auth.CurrentUser, in
 	if err != nil {
 		return ProviderResult{}, err
 	}
+	mappingJSON, err := json.Marshal(groupMapping)
+	if err != nil {
+		return ProviderResult{}, err
+	}
 	row, err := s.store.CreateOIDCProvider(appdb.WithAuditActor(ctx, actor.ID), sqlc.CreateOIDCProviderParams{
 		ID: uuidToPGUUID(providerID), Key: normalized.Key, DisplayName: normalized.DisplayName,
 		IssuerUrl: normalized.IssuerURL, ClientID: normalized.ClientID, ClientSecretCiphertext: ciphertext,
 		AuthorizationEndpoint: metadata.AuthorizationEndpoint, TokenEndpoint: metadata.TokenEndpoint,
-		JwksUri: metadata.JWKSURI, AllowedEmailDomains: domains, Enabled: input.Enabled,
+		JwksUri: metadata.JWKSURI, AllowedEmailDomains: domains, GroupMapping: mappingJSON, Enabled: input.Enabled,
 	})
 	if isUniqueViolation(err) {
 		return ProviderResult{}, ErrProviderKeyExists
@@ -325,6 +349,13 @@ func (s *ProviderService) Update(ctx context.Context, actor auth.CurrentUser, in
 		ClientID: input.ClientID, AllowedEmailDomains: input.AllowedEmailDomains,
 	}, s.allowInsecureLoopback)
 	if err != nil {
+		return ProviderResult{}, err
+	}
+	groupMapping, err := normalizeGroupMapping(input.GroupMapping)
+	if err != nil {
+		return ProviderResult{}, ErrInvalidInput
+	}
+	if err := s.validateGroupMappingTargets(ctx, groupMapping); err != nil {
 		return ProviderResult{}, err
 	}
 	ciphertext := current.ClientSecretCiphertext
@@ -363,11 +394,15 @@ func (s *ProviderService) Update(ctx context.Context, actor auth.CurrentUser, in
 	if err != nil {
 		return ProviderResult{}, err
 	}
+	mappingJSON, err := json.Marshal(groupMapping)
+	if err != nil {
+		return ProviderResult{}, err
+	}
 	row, err := s.store.UpdateOIDCProvider(appdb.WithAuditActor(ctx, actor.ID), sqlc.UpdateOIDCProviderParams{
 		DisplayName: normalized.DisplayName, IssuerUrl: normalized.IssuerURL, ClientID: normalized.ClientID,
 		ClientSecretCiphertext: ciphertext, AuthorizationEndpoint: metadata.AuthorizationEndpoint,
 		TokenEndpoint: metadata.TokenEndpoint, JwksUri: metadata.JWKSURI,
-		AllowedEmailDomains: domains, Enabled: input.Enabled, ID: uuidToPGUUID(id),
+		AllowedEmailDomains: domains, GroupMapping: mappingJSON, Enabled: input.Enabled, ID: uuidToPGUUID(id),
 		ExpectedUpdatedAt: pgtype.Timestamptz{Time: expectedUpdatedAt, Valid: true},
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -433,11 +468,15 @@ func (s *ProviderService) providerFromRow(row sqlc.OidcProvider) (Provider, erro
 	if err := json.Unmarshal(row.AllowedEmailDomains, &domains); err != nil {
 		return Provider{}, err
 	}
+	groupMapping, err := decodeGroupMapping(row.GroupMapping)
+	if err != nil {
+		return Provider{}, err
+	}
 	id := uuid.UUID(row.ID.Bytes)
 	return Provider{
 		ID: id.String(), Key: row.Key, DisplayName: row.DisplayName, IssuerURL: row.IssuerUrl,
 		ClientID: row.ClientID, ClientSecretConfigured: len(row.ClientSecretCiphertext) > 0,
-		AllowedEmailDomains: domains, Enabled: row.Enabled,
+		AllowedEmailDomains: domains, GroupMapping: groupMapping, Enabled: row.Enabled,
 		CallbackURL: s.publicBaseURL + "/api/v1/auth/oidc/" + row.Key + "/callback",
 		UpdatedAt:   row.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
 	}, nil
@@ -458,6 +497,32 @@ func (s *ProviderService) classifyConditionalMiss(ctx context.Context, id uuid.U
 // runtimeAvailable reports whether provider secrets and callback URLs can be used safely.
 func (s *ProviderService) runtimeAvailable() bool {
 	return s.discoverer != nil && s.secrets != nil && s.publicBaseURL != ""
+}
+
+// validateGroupMappingTargets rejects builtin, missing, or otherwise invalid
+// custom-group targets before provider persistence. The database check is
+// intentionally skipped for an empty mapping, which remains backward-compatible
+// with providers that do not use automatic group mapping.
+func (s *ProviderService) validateGroupMappingTargets(ctx context.Context, config GroupMappingConfig) error {
+	if len(config.Mappings) == 0 {
+		return nil
+	}
+	groupKeys := make([]string, 0, len(config.Mappings))
+	for _, mapping := range config.Mappings {
+		groupKeys = append(groupKeys, mapping.GroupKey)
+	}
+	validator, ok := s.store.(groupMappingTargetValidator)
+	if !ok {
+		return ErrRuntimeUnavailable
+	}
+	valid, err := validator.ValidateOIDCGroupMappingTargets(ctx, groupKeys)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return ErrInvalidInput
+	}
+	return nil
 }
 
 // parseIdentityAndTimestamp validates public optimistic identifiers.

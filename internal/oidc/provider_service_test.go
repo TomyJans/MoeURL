@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +60,43 @@ func TestProviderServiceCreateValidatesAuthorizationDiscoveryAndSecretStorage(t 
 	}
 	if result.Provider.Key != "company" || !result.Provider.ClientSecretConfigured || result.Provider.CallbackURL != "https://links.example.com/api/v1/auth/oidc/company/callback" {
 		t.Fatalf("create result = %#v", result)
+	}
+}
+
+// TestProviderServiceRejectsBuiltinOrMissingGroupMappingTargets verifies mapping targets are validated before persistence.
+func TestProviderServiceRejectsBuiltinOrMissingGroupMappingTargets(t *testing.T) {
+	groupKey := uuid.NewString()
+	input := CreateProviderInput{
+		Key: "company", DisplayName: "Company", IssuerURL: "https://id.example.com", ClientID: "moeurl",
+		ClientSecret: "secret", AllowedEmailDomains: []string{"example.com"}, Enabled: true,
+		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: groupKey}}},
+	}
+	store := &providerStoreStub{mappingTargetsValid: false}
+	service := newProviderService(store, permission.NewService(), &discovererStub{metadata: testDiscoveryMetadata()}, testSecretBox(t), "https://links.example.com", false)
+
+	if _, err := service.Create(t.Context(), adminActor(), input); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("create mapping target error = %v, want ErrInvalidInput", err)
+	}
+	if store.createCalls != 0 {
+		t.Fatalf("store create calls = %d, want 0", store.createCalls)
+	}
+}
+
+// TestProviderServiceRejectsNonCanonicalGroupMappingTarget verifies UUID canonicalization is enforced before storage validation.
+func TestProviderServiceRejectsNonCanonicalGroupMappingTarget(t *testing.T) {
+	input := CreateProviderInput{
+		Key: "company", DisplayName: "Company", IssuerURL: "https://id.example.com", ClientID: "moeurl",
+		ClientSecret: "secret", AllowedEmailDomains: []string{"example.com"}, Enabled: true,
+		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: strings.ToUpper(uuid.NewString())}}},
+	}
+	store := &providerStoreStub{mappingTargetsValid: true}
+	service := newProviderService(store, permission.NewService(), &discovererStub{metadata: testDiscoveryMetadata()}, testSecretBox(t), "https://links.example.com", false)
+
+	if _, err := service.Create(t.Context(), adminActor(), input); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("create non-canonical mapping target error = %v, want ErrInvalidInput", err)
+	}
+	if store.mappingValidationCalls != 0 {
+		t.Fatalf("mapping validation calls = %d, want 0", store.mappingValidationCalls)
 	}
 }
 
@@ -814,18 +852,21 @@ func (d *discovererStub) Discover(_ context.Context, issuer string) (DiscoveryMe
 }
 
 type providerStoreStub struct {
-	providers   []sqlc.OidcProvider
-	methods     []sqlc.ListEnabledOIDCProvidersRow
-	listErr     error
-	methodsErr  error
-	provider    sqlc.OidcProvider
-	providerErr error
-	created     sqlc.CreateOIDCProviderParams
-	updated     sqlc.UpdateOIDCProviderParams
-	createErr   error
-	updateErr   error
-	deleteErr   error
-	createCalls int
+	providers              []sqlc.OidcProvider
+	methods                []sqlc.ListEnabledOIDCProvidersRow
+	listErr                error
+	methodsErr             error
+	provider               sqlc.OidcProvider
+	providerErr            error
+	created                sqlc.CreateOIDCProviderParams
+	updated                sqlc.UpdateOIDCProviderParams
+	createErr              error
+	updateErr              error
+	deleteErr              error
+	createCalls            int
+	mappingTargetsValid    bool
+	mappingValidationErr   error
+	mappingValidationCalls int
 }
 
 func (s *providerStoreStub) ListOIDCProviders(context.Context) ([]sqlc.OidcProvider, error) {
@@ -834,6 +875,11 @@ func (s *providerStoreStub) ListOIDCProviders(context.Context) ([]sqlc.OidcProvi
 
 func (s *providerStoreStub) ListEnabledOIDCProviders(context.Context) ([]sqlc.ListEnabledOIDCProvidersRow, error) {
 	return s.methods, s.methodsErr
+}
+
+func (s *providerStoreStub) ValidateOIDCGroupMappingTargets(context.Context, []string) (bool, error) {
+	s.mappingValidationCalls++
+	return s.mappingTargetsValid, s.mappingValidationErr
 }
 
 func (s *providerStoreStub) GetOIDCProviderByID(context.Context, pgtype.UUID) (sqlc.OidcProvider, error) {

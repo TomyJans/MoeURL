@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -75,9 +76,20 @@ func (p *StandardProtocol) ExchangeAndVerify(ctx context.Context, provider Runti
 	if claims.Subject == "" || idToken.IssuedAt.IsZero() || (claims.AuthorizedParty != "" && claims.AuthorizedParty != provider.ClientID) {
 		return IdentityClaims{}, ErrLoginFailed
 	}
+	var rawClaims map[string]json.RawMessage
+	if err := idToken.Claims(&rawClaims); err != nil {
+		return IdentityClaims{}, ErrLoginFailed
+	}
+	var groups []string
+	if provider.GroupMapping.Enabled {
+		groups, err = extractGroupClaim(rawClaims[provider.GroupMapping.ClaimName], provider.GroupMapping.ClaimName)
+		if err != nil {
+			return IdentityClaims{}, ErrLoginFailed
+		}
+	}
 	return IdentityClaims{
 		Subject: claims.Subject, Email: claims.Email, EmailVerified: claims.EmailVerified,
-		Name: claims.Name, PreferredUsername: claims.PreferredUsername, Nonce: claims.Nonce,
+		Name: claims.Name, PreferredUsername: claims.PreferredUsername, Nonce: claims.Nonce, Groups: groups,
 	}, nil
 }
 

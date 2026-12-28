@@ -31,6 +31,7 @@ type Provider struct {
 	ClientID               string   `json:"clientId"`
 	ClientSecretConfigured bool     `json:"clientSecretConfigured"`
 	AllowedEmailDomains    []string `json:"allowedEmailDomains"`
+	GroupMapping           GroupMappingConfig `json:"groupMapping"`
 	Enabled                bool     `json:"enabled"`
 	CallbackURL            string   `json:"callbackUrl"`
 	UpdatedAt              string   `json:"updatedAt"`
@@ -63,6 +64,7 @@ type CreateProviderInput struct {
 	ClientID            string   `json:"clientId"`
 	ClientSecret        string   `json:"clientSecret"`
 	AllowedEmailDomains []string `json:"allowedEmailDomains"`
+	GroupMapping        GroupMappingConfig `json:"groupMapping"`
 	Enabled             bool     `json:"enabled"`
 }
 
@@ -80,6 +82,7 @@ type UpdateProviderInput struct {
 	ClientID            string       `json:"clientId"`
 	ClientSecret        SecretChange `json:"clientSecret"`
 	AllowedEmailDomains []string     `json:"allowedEmailDomains"`
+	GroupMapping        GroupMappingConfig `json:"groupMapping"`
 	Enabled             bool         `json:"enabled"`
 	ExpectedUpdatedAt   string       `json:"expectedUpdatedAt"`
 }

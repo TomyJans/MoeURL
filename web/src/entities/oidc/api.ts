@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { apiGet, apiPost } from '@/shared/api/client'
+import { copyGroupMapping, groupMappingSchema, type OIDCGroupMappingConfig } from './group-mapping'
 
 const providerKeySchema = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/)
 const loginProviderSchema = z.object({ key: providerKeySchema, displayName: z.string().min(1).max(100) }).strict()
@@ -20,9 +21,10 @@ const providerSchema = z.object({
   clientSecretConfigured: z.boolean(),
   allowedEmailDomains: emailDomainsSchema,
   enabled: z.boolean(),
+  groupMapping: groupMappingSchema.optional(),
   callbackUrl: z.url(),
   updatedAt: z.iso.datetime({ offset: true }),
-}).strict()
+}).strict().transform(provider => ({ ...provider, groupMapping: copyGroupMapping(provider.groupMapping) }))
 const providerListSchema = z.object({
   providers: z.array(providerSchema).refine((providers) => (
     hasUniqueValues(providers.map((provider) => provider.id))
@@ -43,6 +45,7 @@ export interface CreateOIDCProviderInput {
   clientSecret: string
   allowedEmailDomains: string[]
   enabled: boolean
+  groupMapping?: OIDCGroupMappingConfig
 }
 
 export interface UpdateOIDCProviderInput {
@@ -54,6 +57,7 @@ export interface UpdateOIDCProviderInput {
   allowedEmailDomains: string[]
   enabled: boolean
   expectedUpdatedAt: string
+  groupMapping?: OIDCGroupMappingConfig
 }
 
 function hasUniqueValues(values: string[]): boolean {

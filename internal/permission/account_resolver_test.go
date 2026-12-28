@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TomyJan/MoeURL/internal/oidc"
 	"github.com/TomyJan/MoeURL/internal/permission"
 	"github.com/TomyJan/MoeURL/internal/testdb"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -60,6 +62,128 @@ func TestDatabaseServiceResolvesCurrentAccountPermissionUnion(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, current.Has(permission.ShortLinkSetMetadata))
 	require.False(t, current.Has(permission.ShortLinkSetExpiration))
+}
+
+func TestDatabaseServiceResolvesAndRevokesOIDCGroupMappings(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	resolver := permission.NewDatabaseService(pool)
+	primaryID := uuid.New()
+	_, err := pool.Exec(t.Context(), "insert into user_group(id,key,name,permissions,builtin,created_at,updated_at) values($1,'user','User','[]',true,now(),now())", primaryID)
+	require.NoError(t, err)
+	for _, revoke := range []struct {
+		name   string
+		update string
+	}{
+		{name: "provider disabled", update: "update oidc_provider set enabled=false where id=$1"},
+		{name: "provider soft-deleted", update: "update oidc_provider set deleted_at=now() where id=$1"},
+		{name: "mapping disabled", update: "update oidc_provider set group_mapping=$2::jsonb where id=$1"},
+	} {
+		t.Run(revoke.name, func(t *testing.T) {
+			providerID, supplementalID, userID := uuid.New(), uuid.New(), uuid.New()
+			providerKey := "oidc-map-" + providerID.String()
+			supplementalKey := supplementalID.String()
+			_, err = pool.Exec(t.Context(), `insert into user_group(id,key,name,permissions,builtin,created_at,updated_at) values($1,$2,$3,'["short_link:set_metadata"]',false,now(),now())`, supplementalID, supplementalKey, "OIDC mapped "+providerID.String())
+			require.NoError(t, err)
+			_, err = pool.Exec(t.Context(), "insert into app_user(id,username,nickname,group_id,status,builtin,created_at,updated_at) values($1,$2,'OIDC mapping',$3,'active',false,now(),now())", userID, providerKey+"-user", primaryID)
+			require.NoError(t, err)
+			mapping := `{"enabled":true,"claimName":"groups","mappings":[{"externalValue":"engineering","groupKey":"` + supplementalKey + `"}]}`
+			_, err = pool.Exec(t.Context(), "insert into oidc_provider(id,key,display_name,issuer_url,client_id,client_secret_ciphertext,authorization_endpoint,token_endpoint,jwks_uri,allowed_email_domains,enabled,created_at,updated_at,group_mapping) values($1,$2,'OIDC mapping test','https://idp.example.com','client',decode('01','hex'),'https://idp.example.com/auth','https://idp.example.com/token','https://idp.example.com/jwks',jsonb_build_array('example.com'),true,now(),now(),$3::jsonb)", providerID, providerKey, mapping)
+			require.NoError(t, err)
+			subject := "subject-" + userID.String()
+			_, err = pool.Exec(t.Context(), "insert into external_identity(provider_id,subject,user_id,created_at,last_login_at) values($1,$2,$3,now(),now())", providerID, subject, userID)
+			require.NoError(t, err)
+			_, err = pool.Exec(t.Context(), "insert into oidc_identity_group_membership(provider_id,subject,user_group_id) values($1,$2,$3)", providerID, subject, supplementalID)
+			require.NoError(t, err)
+
+			granted, err := resolver.ResolveAccount(t.Context(), userID.String())
+			require.NoError(t, err)
+			require.True(t, granted.Has(permission.ShortLinkSetMetadata), "an active OIDC mapping must contribute supplemental permissions")
+			require.Equal(t, []string{supplementalKey, permission.GroupUser}, granted.GroupKeys())
+
+			if revoke.name == "mapping disabled" {
+				disabledMapping := `{"enabled":false,"claimName":"groups","mappings":[{"externalValue":"engineering","groupKey":"` + supplementalKey + `"}]}`
+				_, err = pool.Exec(t.Context(), revoke.update, providerID, disabledMapping)
+			} else {
+				_, err = pool.Exec(t.Context(), revoke.update, providerID)
+			}
+			require.NoError(t, err)
+			revoked, err := resolver.ResolveAccount(t.Context(), userID.String())
+			require.NoError(t, err)
+			require.False(t, revoked.Has(permission.ShortLinkSetMetadata), "a disabled mapping source must immediately stop contributing permissions")
+			require.Equal(t, []string{permission.GroupUser}, revoked.GroupKeys())
+		})
+	}
+}
+
+func TestDatabaseServiceLockedResolutionBlocksOIDCGroupSynchronization(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	primaryID, supplementalID, userID, providerID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	supplementalKey := uuid.NewString()
+	_, err := pool.Exec(t.Context(), `insert into user_group(id,key,name,permissions,builtin,created_at,updated_at) values($1,'user','User','[]',true,now(),now())`, primaryID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `insert into user_group(id,key,name,permissions,builtin,created_at,updated_at) values($1,$2,'Mapped group','[]',false,now(),now())`, supplementalID, supplementalKey)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `insert into app_user(id,username,nickname,group_id,status,builtin,created_at,updated_at) values($1,$2,'OIDC lock test',$3,'active',false,now(),now())`, userID, "oidc-lock-"+userID.String(), primaryID)
+	require.NoError(t, err)
+	mapping := `{"enabled":true,"claimName":"groups","mappings":[{"externalValue":"engineering","groupKey":"` + supplementalKey + `"}]}`
+	_, err = pool.Exec(t.Context(), `insert into oidc_provider(id,key,display_name,issuer_url,client_id,client_secret_ciphertext,authorization_endpoint,token_endpoint,jwks_uri,allowed_email_domains,enabled,created_at,updated_at,group_mapping) values($1,'company','OIDC lock test','https://idp.example.com','client',decode('01','hex'),'https://idp.example.com/auth','https://idp.example.com/token','https://idp.example.com/jwks',jsonb_build_array('example.com'),true,now(),now(),$2::jsonb)`, providerID, mapping)
+	require.NoError(t, err)
+	subject := "locked-subject-" + userID.String()
+	_, err = pool.Exec(t.Context(), `insert into external_identity(provider_id,subject,user_id,created_at,last_login_at) values($1,$2,$3,now(),now())`, providerID, subject, userID)
+	require.NoError(t, err)
+	var providerUpdatedAt pgtype.Timestamptz
+	err = pool.QueryRow(t.Context(), `select updated_at from oidc_provider where id=$1`, providerID).Scan(&providerUpdatedAt)
+	require.NoError(t, err)
+	provider := oidc.RuntimeProvider{
+		ID: pgtype.UUID{Bytes: providerID, Valid: true}, Key: "company", DisplayName: "OIDC lock test",
+		IssuerURL: "https://idp.example.com", ClientID: "client", AllowedEmailDomains: []string{"example.com"},
+		GroupMapping: oidc.GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []oidc.GroupMappingRule{{ExternalValue: "engineering", GroupKey: supplementalKey}}},
+		UpdatedAt:    providerUpdatedAt,
+	}
+
+	resolverTx, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resolverTx.Rollback(context.Background()) })
+	_, err = permission.NewDatabaseService(pool).ResolveAccountLockedIn(t.Context(), resolverTx, userID.String())
+	require.NoError(t, err)
+	var resolverPID int
+	require.NoError(t, resolverTx.QueryRow(t.Context(), `select pg_backend_pid()`).Scan(&resolverPID))
+
+	type identityResult struct {
+		userID string
+		err    error
+	}
+	started := make(chan struct{})
+	completed := make(chan identityResult, 1)
+	go func() {
+		close(started)
+		user, resolveErr := oidc.NewDatabaseIdentityResolver(pool).ResolveOrCreate(t.Context(), provider, oidc.IdentityClaims{Subject: subject, Groups: []string{"engineering"}})
+		completed <- identityResult{userID: user.ID, err: resolveErr}
+	}()
+	<-started
+	require.Eventually(t, func() bool {
+		var blocked bool
+		queryErr := pool.QueryRow(t.Context(), `select exists(select 1 from pg_stat_activity where pid<>$1 and $1=any(pg_blocking_pids(pid)) and query like '%from app_user where id = $1 for update%')`, resolverPID).Scan(&blocked)
+		return queryErr == nil && blocked
+	}, 5*time.Second, 10*time.Millisecond, "OIDC identity synchronization should block on the resolver's app_user share lock")
+	select {
+	case result := <-completed:
+		t.Fatalf("OIDC synchronization completed before resolver transaction committed: %#v", result)
+	default:
+	}
+	var membershipCount int
+	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from oidc_identity_group_membership where provider_id=$1 and subject=$2`, providerID, subject).Scan(&membershipCount))
+	require.Zero(t, membershipCount, "blocked synchronization must not write a partial membership")
+	require.NoError(t, resolverTx.Commit(t.Context()))
+	select {
+	case result := <-completed:
+		require.NoError(t, result.err)
+		require.Equal(t, userID.String(), result.userID)
+	case <-time.After(5 * time.Second):
+		t.Fatal("OIDC synchronization did not resume after resolver commit")
+	}
+	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from oidc_identity_group_membership where provider_id=$1 and subject=$2 and user_group_id=$3`, providerID, subject, supplementalID).Scan(&membershipCount))
+	require.Equal(t, 1, membershipCount)
 }
 
 func TestDatabaseServiceResolvesPrimaryOnlyAndLockedSnapshots(t *testing.T) {

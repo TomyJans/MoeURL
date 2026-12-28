@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/mail"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -39,13 +40,12 @@ func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider
 	var result auth.CurrentUser
 	err := appdb.WithAuditTx(ctx, r.pool, "", func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
-		var currentID pgtype.UUID
-		var issuerURL, clientID string
-		err := tx.QueryRow(ctx, `
-			select id, issuer_url, client_id from oidc_provider
-			where key = $1 and enabled and deleted_at is null for update
-		`, provider.Key).Scan(&currentID, &issuerURL, &clientID)
-		if err != nil || !sameUUID(currentID, provider.ID) || issuerURL != provider.IssuerURL || clientID != provider.ClientID {
+		lockedProvider, err := queries.GetEnabledOIDCProviderForUpdateByKey(ctx, provider.Key)
+		if err != nil || !sameUUID(lockedProvider.ID, provider.ID) || lockedProvider.IssuerUrl != provider.IssuerURL || lockedProvider.ClientID != provider.ClientID || !sameProviderVersion(lockedProvider.UpdatedAt, provider.UpdatedAt) {
+			return ErrLoginFailed
+		}
+		lockedMapping, err := decodeGroupMapping(lockedProvider.GroupMapping)
+		if err != nil || !reflect.DeepEqual(lockedMapping, provider.GroupMapping) {
 			return ErrLoginFailed
 		}
 		lockKey := uuid.UUID(provider.ID.Bytes).String() + ":" + claims.Subject
@@ -57,10 +57,17 @@ func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider
 			if row.Status != "active" || row.DeletedAt.Valid {
 				return ErrUserDisabled
 			}
+				var lockedUserID uuid.UUID
+				if err := tx.QueryRow(ctx, `select id from app_user where id = $1 for update`, row.UserID).Scan(&lockedUserID); err != nil {
+					return err
+				}
 			if err := queries.TouchExternalIdentity(ctx, sqlc.TouchExternalIdentityParams{ProviderID: provider.ID, Subject: claims.Subject}); err != nil {
 				return err
 			}
-			result, err = currentUserFromIdentityRow(row)
+			if err := syncOIDCGroupMemberships(ctx, queries, provider, claims); err != nil {
+				return err
+			}
+			result, err = auth.ReadCurrentUserIn(ctx, tx, row.UserID)
 			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -83,10 +90,80 @@ func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider
 		if err != nil {
 			return err
 		}
-		result, err = currentUserFromIdentityRow(row)
+		if err := syncOIDCGroupMemberships(ctx, queries, provider, claims); err != nil {
+			return err
+		}
+		result, err = auth.ReadCurrentUserIn(ctx, tx, row.UserID)
 		return err
 	})
 	return result, err
+}
+
+// syncOIDCGroupMemberships atomically replaces the current provider/subject's
+// automatic supplemental groups. Manual memberships and memberships sourced
+// from other providers remain untouched by the source-scoped delete.
+func syncOIDCGroupMemberships(ctx context.Context, queries *sqlc.Queries, provider RuntimeProvider, claims IdentityClaims) error {
+	if !provider.GroupMapping.Enabled {
+		return nil
+	}
+	if len(claims.Groups) == 0 || len(claims.Groups) > maxOIDCClaimGroups {
+		return ErrLoginFailed
+	}
+	for _, value := range claims.Groups {
+		if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > maxOIDCExternalGroupRunes || hasControl(value) {
+			return ErrLoginFailed
+		}
+	}
+	groupKeys := make([]string, 0, len(provider.GroupMapping.Mappings))
+	for _, mapping := range provider.GroupMapping.Mappings {
+		groupKeys = append(groupKeys, mapping.GroupKey)
+	}
+	if len(groupKeys) > 0 {
+		valid, err := queries.ValidateOIDCGroupMappingTargets(ctx, groupKeys)
+		if err != nil {
+			return err
+		}
+		if !valid.Valid || !valid.Bool {
+			return ErrLoginFailed
+		}
+	}
+	if _, err := queries.DeleteOIDCIdentityGroupMembershipsForIdentity(ctx, sqlc.DeleteOIDCIdentityGroupMembershipsForIdentityParams{
+		ProviderID: provider.ID,
+		Subject:    claims.Subject,
+	}); err != nil {
+		return err
+	}
+	mapping := mappingByExternalValue(provider.GroupMapping)
+	seen := make(map[string]struct{}, len(claims.Groups))
+	for _, externalValue := range claims.Groups {
+		groupKey, ok := mapping[externalValue]
+		if !ok {
+			continue
+		}
+		if _, ok := seen[groupKey]; ok {
+			continue
+		}
+		if err := validateMappingTarget(groupKey, false); err != nil {
+			return ErrLoginFailed
+		}
+		rows, err := queries.CreateOIDCIdentityGroupMembership(ctx, sqlc.CreateOIDCIdentityGroupMembershipParams{
+			ProviderID: provider.ID,
+			Subject:    claims.Subject,
+			GroupKey:   groupKey,
+		})
+		if err != nil {
+			return err
+		}
+		if rows != 1 {
+			return ErrLoginFailed
+		}
+		seen[groupKey] = struct{}{}
+	}
+	return nil
+}
+
+func sameProviderVersion(current, snapshot pgtype.Timestamptz) bool {
+	return current.Valid && snapshot.Valid && current.Time.Equal(snapshot.Time)
 }
 
 // currentUserFromIdentityRow converts a joined identity row into the existing session model.

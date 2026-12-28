@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -45,6 +46,68 @@ func TestDatabaseIdentityResolverCreatesAndReusesStandardUser(t *testing.T) {
 	}
 	if users != 1 || identities != 1 {
 		t.Fatalf("row counts: users=%d identities=%d", users, identities)
+	}
+}
+
+// TestDatabaseIdentityResolverReplacesOnlyCurrentOIDCGroupSource verifies
+// callback synchronization revokes stale mapped groups without touching manual
+// supplemental membership.
+func TestDatabaseIdentityResolverReplacesOnlyCurrentOIDCGroupSource(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	seedOIDCIdentityTestCatalog(t, pool)
+	provider := identityTestProvider(t, pool)
+	staffID, supportID, manualID := uuid.New(), uuid.New(), uuid.New()
+	staffKey, supportKey, manualKey := uuid.New(), uuid.New(), uuid.New()
+	for _, group := range []struct {
+		id   uuid.UUID
+		key  string
+		name string
+	}{
+		{id: staffID, key: staffKey.String(), name: "Staff"},
+		{id: supportID, key: supportKey.String(), name: "Support"},
+		{id: manualID, key: manualKey.String(), name: "Manual"},
+	} {
+		if _, err := pool.Exec(t.Context(), `insert into user_group (id, key, name, permissions, builtin, created_at, updated_at) values ($1, $2, $3, '[]', false, now(), now())`, group.id, group.key, group.name); err != nil {
+			t.Fatalf("seed custom group %s: %v", group.key, err)
+		}
+	}
+	provider.GroupMapping = GroupMappingConfig{
+		Enabled: true, ClaimName: "groups",
+		Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: staffKey.String()}, {ExternalValue: "support", GroupKey: supportKey.String()}},
+	}
+	encodedMapping, err := json.Marshal(provider.GroupMapping)
+	if err != nil { t.Fatalf("marshal mapping: %v", err) }
+	if err := pool.QueryRow(t.Context(), `update oidc_provider set group_mapping = $2 where id = $1 returning updated_at`, provider.ID, encodedMapping).Scan(&provider.UpdatedAt); err != nil {
+		t.Fatalf("persist mapping snapshot: %v", err)
+	}
+	resolver := NewDatabaseIdentityResolver(pool)
+	claims := IdentityClaims{Subject: "mapped-subject", Email: "person@example.com", EmailVerified: true, Groups: []string{"staff", "unknown", "staff"}}
+	user, err := resolver.ResolveOrCreate(t.Context(), provider, claims)
+	if err != nil {
+		t.Fatalf("create mapped identity: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), `insert into app_user_group_membership (user_id, user_group_id) values ($1, $2)`, user.ID, manualID); err != nil {
+		t.Fatalf("seed manual membership: %v", err)
+	}
+	claims.Groups = []string{"support"}
+	if _, err := resolver.ResolveOrCreate(t.Context(), provider, claims); err != nil {
+		t.Fatalf("replace mapped identity groups: %v", err)
+	}
+	var derived, manual int
+	if err := pool.QueryRow(t.Context(), `select count(*) from oidc_identity_group_membership where provider_id = $1 and subject = $2 and user_group_id = $3`, provider.ID, claims.Subject, supportID).Scan(&derived); err != nil {
+		t.Fatalf("count current derived group: %v", err)
+	}
+	if err := pool.QueryRow(t.Context(), `select count(*) from oidc_identity_group_membership where provider_id = $1 and subject = $2 and user_group_id = $3`, provider.ID, claims.Subject, staffID).Scan(&manual); err != nil {
+		t.Fatalf("count stale derived group: %v", err)
+	}
+	if derived != 1 || manual != 0 {
+		t.Fatalf("derived memberships after replacement: support=%d staff=%d", derived, manual)
+	}
+	if err := pool.QueryRow(t.Context(), `select count(*) from app_user_group_membership where user_id = $1 and user_group_id = $2`, user.ID, manualID).Scan(&manual); err != nil {
+		t.Fatalf("count manual membership: %v", err)
+	}
+	if manual != 1 {
+		t.Fatalf("manual membership count = %d, want 1", manual)
 	}
 }
 
@@ -441,5 +504,9 @@ func identityTestProvider(t *testing.T, pool *pgxpool.Pool) RuntimeProvider {
 	if err != nil {
 		t.Fatalf("seed provider: %v", err)
 	}
-	return RuntimeProvider{ID: uuidToPGUUID(id), Key: "company", DisplayName: "Company", IssuerURL: "https://id.example.com", ClientID: "client", AllowedEmailDomains: []string{"example.com"}}
+	var updatedAt pgtype.Timestamptz
+	if err := pool.QueryRow(t.Context(), `select updated_at from oidc_provider where id = $1`, id).Scan(&updatedAt); err != nil {
+		t.Fatalf("read provider version: %v", err)
+	}
+	return RuntimeProvider{ID: uuidToPGUUID(id), Key: "company", DisplayName: "Company", IssuerURL: "https://id.example.com", ClientID: "client", AllowedEmailDomains: []string{"example.com"}, GroupMapping: GroupMappingConfig{Mappings: []GroupMappingRule{}}, UpdatedAt: updatedAt}
 }
