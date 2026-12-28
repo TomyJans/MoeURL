@@ -19,8 +19,8 @@ for (const width of [1280, 390]) {
     const locale = width === 1280 ? 'en' : 'zh-CN'
     const viewport = { width, height: width === 1280 ? 800 : 844 }
     const text = locale === 'en'
-      ? { username: 'Username', password: 'Password', signIn: 'Sign in', counts: '2 will change; 0 will remain unchanged.', rejected: 'The batch was not applied. Read the latest list and confirm again.' }
-      : { username: '账号', password: '密码', signIn: '登录', counts: '将调整 2 个，保持不变 0 个。', rejected: '整批未应用。请读取最新列表并重新确认。' }
+      ? { username: 'Username', password: 'Password', signIn: 'Sign in', userGroup: 'User', counts: '2 will change; 0 will remain unchanged.', rejected: 'The batch was not applied. Read the latest list and confirm again.' }
+      : { username: '账号', password: '密码', signIn: '登录', userGroup: '普通用户', counts: '将调整 2 个，保持不变 0 个。', rejected: '整批未应用。请读取最新列表并重新确认。' }
     const contexts: BrowserContext[] = []
     const createdUsers: Array<{ id: string; username: string }> = []
     const createdGroups: Array<{ key: string; name: string }> = []
@@ -63,7 +63,7 @@ for (const width of [1280, 390]) {
 
       const before = await users(page.request)
       const aliceRow = page.getByTestId('console-user-row').filter({ hasText: alice.username })
-      await expect(aliceRow.locator('td').nth(2)).toHaveText(sourceName)
+      await expect(aliceRow.getByTestId('console-user-groups').locator('.user-table__group-set').first().locator('span')).toHaveText(sourceName)
       await selectAccount(page, alice.username).check()
       await selectAccount(page, bob.username).check()
       await page.getByRole('button', { name: openName }).click()
@@ -71,7 +71,7 @@ for (const width of [1280, 390]) {
       const aliceSummary = dialog.getByRole('listitem').filter({ hasText: alice.username })
       const bobSummary = dialog.getByRole('listitem').filter({ hasText: bob.username })
       await expect(aliceSummary.locator('span')).toHaveText(sourceName)
-      await expect(bobSummary.locator('span')).toHaveText('User')
+      await expect(bobSummary.locator('span')).toHaveText(text.userGroup)
       const groupSelect = dialog.getByRole('combobox', { name: groupLabel })
       await groupSelect.press('Enter')
       await page.getByRole('option', { name: targetName, exact: true }).click()
@@ -91,7 +91,7 @@ for (const width of [1280, 390]) {
       })
       expect(await successResponse.json()).toMatchObject({ code: 0, data: { changedCount: 2, unchangedCount: 0 } })
       await expect(dialog).toHaveCount(0)
-      await expect(aliceRow.locator('td').nth(2)).toHaveText(targetName)
+      await expect(aliceRow.getByTestId('console-user-groups').locator('.user-table__group-set').first().locator('span')).toHaveText(targetName)
       await expectNoHorizontalOverflow(page)
       await attachScreenshot(page, info, `custom-batch-success-${width}-${locale}`)
 
@@ -118,7 +118,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByText(text.rejected)).toBeVisible()
       await expect(dialog).toHaveCount(0)
       expect(batchWrites).toHaveLength(2)
-      await expect(page.getByTestId('console-user-row').filter({ hasText: charlie.username }).locator('td').nth(2)).toHaveText(sourceName)
+      await expect(page.getByTestId('console-user-row').filter({ hasText: charlie.username }).getByTestId('console-user-groups').locator('.user-table__group-set').first().locator('span')).toHaveText(sourceName)
 
       // Refreshed directory no longer offers the deleted name; no stale target write is replayed.
       await selectAccount(page, charlie.username).check()

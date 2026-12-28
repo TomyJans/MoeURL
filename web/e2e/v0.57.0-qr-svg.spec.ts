@@ -47,12 +47,18 @@ for (const language of ['zh-CN', 'en'] as const) for (const width of [1280, 390]
           await expect(preset).toHaveAttribute('aria-pressed', 'true')
           await verifyDownloads(page, dialog, text, link.slug, colors[index]!, info, `${language}-${width}-${index}`)
           await expectNoHorizontalOverflow(page)
-          // Check the nine QR controls without collecting expiring notification buttons.
+          // Scrollable dialogs reveal each stable control as it receives focus.
           for (const name of [...text.presets, ...text.levels, text.close]) {
-            await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+            const button = dialog.getByRole('button', { name, exact: true })
+            await button.focus()
+            await expect(button).toBeFocused()
+            await expect(button).toBeInViewport({ ratio: 1 })
           }
           for (const name of [text.png, text.svg]) {
-            await expect(dialog.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 })
+            const link = dialog.getByRole('link', { name, exact: true })
+            await link.focus()
+            await expect(link).toBeFocused()
+            await expect(link).toBeInViewport({ ratio: 1 })
           }
           await expect(dialog.getByText(text.title, { exact: true })).toBeInViewport({ ratio: 1 })
           await page.screenshot({ path: info.outputPath(`svg-${language}-${width}-${index}.png`) })

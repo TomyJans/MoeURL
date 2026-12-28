@@ -152,8 +152,19 @@ describe('deployment configuration', () => {
   it('passes optional OIDC runtime configuration through Compose', () => {
     const compose = readFileSync(resolve(repositoryRoot, 'docker-compose.yml'), 'utf8')
     const exampleEnv = readFileSync(resolve(repositoryRoot, '.env.example'), 'utf8')
+    const dockerfile = readFileSync(resolve(repositoryRoot, 'Dockerfile'), 'utf8')
+    const appService = compose.split('  app:\n')[1]!
+    const buildConfig = appService.split('    depends_on:')[0]!
+    const runtimeConfig = appService.split('    environment:\n')[1]!.split('    healthcheck:')[0]!
 
-    expect(compose).toContain('MOEURL_PUBLIC_BASE_URL: ${MOEURL_PUBLIC_BASE_URL:-}')
+    expect(buildConfig).toContain('MOEURL_PUBLIC_BASE_URL: ${MOEURL_PUBLIC_BASE_URL:-}')
+    expect(buildConfig).toContain('MOEURL_DISCOVERY_BASE_URL: ${MOEURL_DISCOVERY_BASE_URL:-}')
+    expect(runtimeConfig).toContain('MOEURL_PUBLIC_BASE_URL: ${MOEURL_PUBLIC_BASE_URL:-}')
+    expect(dockerfile).toContain('ARG MOEURL_PUBLIC_BASE_URL')
+    expect(dockerfile).toContain('ENV MOEURL_PUBLIC_BASE_URL=${MOEURL_PUBLIC_BASE_URL}')
+    expect(dockerfile).toContain('ARG MOEURL_DISCOVERY_BASE_URL')
+    expect(dockerfile).toContain('ENV MOEURL_DISCOVERY_BASE_URL=${MOEURL_DISCOVERY_BASE_URL}')
+    expect(runtimeConfig).not.toContain('MOEURL_DISCOVERY_BASE_URL')
     expect(compose).toContain('MOEURL_OIDC_ENCRYPTION_KEY: ${MOEURL_OIDC_ENCRYPTION_KEY:-}')
     expect(exampleEnv).toContain('MOEURL_PUBLIC_BASE_URL=')
     expect(exampleEnv).toContain('MOEURL_OIDC_ENCRYPTION_KEY=')
@@ -184,7 +195,7 @@ describe('deployment configuration', () => {
     expect(dockerfile).toContain('adduser -S -D -H -u 10001 -G moeurl moeurl')
     expect(dockerfile).toContain('apk upgrade --no-cache')
     expect(dockerfile).toContain('github.com/pressly/goose/v3/cmd/goose@v3.28.0')
-    expect(dockerfile).toContain('go get golang.org/x/net@v0.62.0')
+    expect(dockerfile).toContain('go get golang.org/x/net@v0.64.0')
     expect(compose).toContain('user: "10001:10001"')
     expect(compose).toContain('stop_grace_period: 20s')
   })
@@ -679,7 +690,6 @@ describe('deployment configuration', () => {
 
     expect(groups?.map(({ name }) => name)).toEqual(expect.arrayContaining([
       'vendor-vue',
-      'vendor-vuetify',
       'vendor-chart',
       'vendor-qrcode',
     ]))
@@ -728,15 +738,6 @@ describe('deployment configuration', () => {
     expect(goDataRoute.test('/go/abc123/settings')).toBe(false)
   })
 
-  it('registers only the Vuetify components used by the application', () => {
-    const vuetify = readFileSync(resolve(repositoryRoot, 'web/src/app/vuetify.ts'), 'utf8')
-
-    expect(vuetify).not.toContain("import * as components from 'vuetify/components'")
-    for (const component of ['VAlert', 'VApp', 'VBtn', 'VDialog', 'VTextField']) {
-      expect(vuetify).toContain(component)
-    }
-  })
-
   it('disables the Node 26 Web Storage global for Vitest workers', () => {
     const packageJson = JSON.parse(readFileSync(resolve(repositoryRoot, 'web/package.json'), 'utf8')) as {
       scripts: Record<string, string>
@@ -777,7 +778,7 @@ describe('deployment configuration', () => {
   it('includes every backend coverage target package in the CI coverage command', () => {
     const workflow = readFileSync(resolve(repositoryRoot, '.github/workflows/code-check.yml'), 'utf8')
     const targetList = readFileSync(resolve(repositoryRoot, 'scripts/go-coverage-targets.txt'), 'utf8')
-    const coverageJob = workflowJob(workflow, 'test-coverage')
+    const coverageJob = workflowJob(workflow, 'backend-coverage')
     const coverageCommand = coverageJob.split('go test \\')[1]?.split('-coverprofile=')[0] ?? ''
     const targetPackages = new Set([...targetList.matchAll(/^github\.com\/TomyJan\/MoeURL\/(internal\/[^/]+)\//gm)]
       .map((match) => `./${match[1]}`))
