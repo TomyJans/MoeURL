@@ -193,6 +193,8 @@ test('v0.32.0 long public QR URL preserves mobile layout and keyboard access', a
     await expect(close).toBeFocused()
     await expect(close).toBeInViewport({ ratio: 1 })
     await expectControlsInViewport(page, dialog, labels.zh)
+    await close.focus()
+    await expect(close).toBeFocused()
     await page.screenshot({ path: info.outputPath('qr-long-url-mobile-screen.png') })
     await info.attach('qr-long-url-contract', { body: JSON.stringify({ publicUrl, pixels, viewport: page.viewportSize() }), contentType: 'application/json' })
     await page.keyboard.press('Enter')

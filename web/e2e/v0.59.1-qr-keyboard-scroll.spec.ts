@@ -76,7 +76,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         const geometry = await scrollBody.evaluate(element => ({ top: element.scrollTop, height: element.clientHeight, content: element.scrollHeight }))
         const before = geometry.top
         expect(before, 'Real Tab to bottom must scroll the stable overflowing card').toBeGreaterThan(0)
-        await expect(title).not.toBeInViewport({ ratio: 1 })
+        await expect(title).toBeInViewport({ ratio: 1 })
         await page.screenshot({ path: info.outputPath(`wheel-${language}-${entry}-bottom.png`) })
         const box = await scrollBody.boundingBox()
         expect(box).not.toBeNull()

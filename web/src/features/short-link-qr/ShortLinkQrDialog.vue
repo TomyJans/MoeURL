@@ -258,6 +258,7 @@ watch(
 .short-link-qr-dialog__body {
   flex: 1 1 auto;
   display: grid;
+  grid-auto-rows: max-content;
   justify-items: center;
   gap: 8px;
   min-height: 0;
