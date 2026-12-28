@@ -129,8 +129,8 @@ jobs:
         working-directory: web
         run: pnpm test
 
-  test-coverage:
-    name: Test Coverage
+  backend-coverage:
+    name: Backend Coverage
     runs-on: ubuntu-latest
 
     steps:
@@ -145,21 +145,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          package_json_file: web/package.json
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version-file: web/package.json
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-
-      - name: Install frontend dependencies
-        working-directory: web
-        run: pnpm install --frozen-lockfile
 
       - name: Backend test coverage
         run: |
@@ -186,9 +175,47 @@ jobs:
             -coverprofile="$GITHUB_WORKSPACE/coverage.out"
           node scripts/go-coverage-threshold.mjs "$GITHUB_WORKSPACE/coverage.out" 100 --include-from=scripts/go-coverage-targets.txt --exclude-blocks-from=scripts/go-coverage-excluded-blocks.txt
 
+  frontend-coverage:
+    name: Frontend Coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/package.json
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
       - name: Frontend test coverage
         working-directory: web
         run: pnpm test:coverage
+
+  test-coverage:
+    name: Test Coverage
+    if: always()
+    needs: [backend-coverage, frontend-coverage]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both coverage checks to pass
+        env:
+          BACKEND_COVERAGE_RESULT: ${{ needs.backend-coverage.result }}
+          FRONTEND_COVERAGE_RESULT: ${{ needs.frontend-coverage.result }}
+        run: test "$BACKEND_COVERAGE_RESULT" = success && test "$FRONTEND_COVERAGE_RESULT" = success
 
   backend-security:
     name: Backend Security
