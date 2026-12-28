@@ -17,6 +17,7 @@ const codes = new Map()
 const identities = {
   'moeurl-allowed': { sub: 'allowed-subject', email: 'person@example.com', email_verified: true, name: 'OIDC Person' },
   'moeurl-denied': { sub: 'denied-subject', email: 'person@outside.test', email_verified: true, name: 'Denied Person' },
+  'moeurl-group-mapped': { sub: 'group-mapped-subject', email: 'group-mapped@example.com', email_verified: true, name: 'Mapped OIDC Person', groups: ['e2e-support', 'unmapped-value', 'e2e-support'] },
 }
 
 createServer(async (request, response) => {

@@ -337,6 +337,7 @@ function save() {
 function reloadSelectedProvider() {
   const latest = selectedProvider.value
   if (!canReloadSelectedProvider(mutation.isPending.value, latest?.id, conflictedProviderIDs)) return
+  if (!latest) return
   fillDraft(latest)
   feedback.value = ''
 }
