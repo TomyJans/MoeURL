@@ -78,7 +78,9 @@ func TestGroupMappingPreservesExactNamesAndValuesAndAllowsSharedTarget(t *testin
 		{ExternalValue: "staff", GroupKey: key},
 	}}
 	got, err := normalizeGroupMapping(input)
-	if err != nil { t.Fatalf("normalizeGroupMapping() error = %v", err) }
+	if err != nil {
+		t.Fatalf("normalizeGroupMapping() error = %v", err)
+	}
 	if got.ClaimName != input.ClaimName || got.Mappings[0].ExternalValue != " staff " || got.Mappings[1].ExternalValue != "staff" {
 		t.Fatalf("mapping values were changed: %#v", got)
 	}
@@ -90,5 +92,30 @@ func TestGroupMappingRejectsInvalidUTF8(t *testing.T) {
 	}
 	if _, err := extractGroupClaim(json.RawMessage{0xff}, "groups"); !errors.Is(err, ErrLoginFailed) {
 		t.Fatalf("extractGroupClaim() error = %v, want ErrLoginFailed", err)
+	}
+}
+
+func TestGroupMappingRejectsWhitespaceOnlyEnabledFields(t *testing.T) {
+	key := "123e4567-e89b-12d3-a456-426614174000"
+	if _, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: "  "}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("whitespace-only claim error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: "\uFEFF"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("BOM-only claim error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: " \uFEFF "}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("mixed whitespace/BOM claim error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: " \t", GroupKey: key}}}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("whitespace-only external value error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: "\uFEFF", GroupKey: key}}}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("BOM-only external value error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: " \uFEFF\u3000", GroupKey: key}}}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("mixed whitespace/BOM external value error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := normalizeGroupMapping(GroupMappingConfig{ClaimName: "  "}); err != nil {
+		t.Fatalf("disabled mapping should preserve an unused claim name: %v", err)
 	}
 }

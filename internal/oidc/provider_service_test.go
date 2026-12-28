@@ -82,6 +82,23 @@ func TestProviderServiceRejectsBuiltinOrMissingGroupMappingTargets(t *testing.T)
 	}
 }
 
+// TestValidateOIDCGroupMappingTargetsAllowsSharedTarget verifies that multiple external values may map to one custom group.
+func TestValidateOIDCGroupMappingTargetsAllowsSharedTarget(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	groupID := uuid.New()
+	groupKey := groupID.String()
+	if _, err := pool.Exec(t.Context(), `insert into user_group (id, key, name, permissions, builtin, created_at, updated_at) values ($1, $2, 'Shared target', '[]'::jsonb, false, now(), now())`, groupID, groupKey); err != nil {
+		t.Fatalf("seed shared target group: %v", err)
+	}
+	valid, err := sqlc.New(pool).ValidateOIDCGroupMappingTargets(t.Context(), []string{groupKey, groupKey})
+	if err != nil {
+		t.Fatalf("validate shared target: %v", err)
+	}
+	if !valid.Valid || !valid.Bool {
+		t.Fatalf("shared target validation = %#v, want valid true", valid)
+	}
+}
+
 // TestProviderServiceRejectsNonCanonicalGroupMappingTarget verifies UUID canonicalization is enforced before storage validation.
 func TestProviderServiceRejectsNonCanonicalGroupMappingTarget(t *testing.T) {
 	input := CreateProviderInput{

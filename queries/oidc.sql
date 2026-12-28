@@ -194,12 +194,15 @@ where key = $1 and enabled and deleted_at is null
 for update;
 
 -- name: ValidateOIDCGroupMappingTargets :one
-with targets as materialized (
-    select key, builtin, permissions from user_group
-    where key = any(sqlc.arg(group_keys)::text[])
-    order by key for share
+with requested as materialized (
+    select distinct unnest(sqlc.arg(group_keys)::text[]) as key
+), targets as materialized (
+    select user_group.key, user_group.builtin, user_group.permissions
+    from user_group
+    join requested on requested.key = user_group.key
+    order by user_group.key for share
 )
-select count(*) = cardinality(sqlc.arg(group_keys)::text[])
+select count(*) = (select count(*) from requested)
     and coalesce(bool_and(not builtin
         and key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         and key <> '00000000-0000-0000-0000-000000000000'

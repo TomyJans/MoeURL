@@ -99,9 +99,9 @@ test('maps a verified OIDC group claim through the administration UI into curren
   const suffix = randomBytes(6).toString('hex')
   let userPermissions: string[] | undefined
   let groupKey: string | undefined
-  let createdLinkID: string | undefined
+  const createdLinkIDs: string[] = []
   let providerCreated = false
-  const cleanupErrors: unknown[] = []
+  const scenarioErrors: unknown[] = []
 
   try {
     await localLogin(page)
@@ -212,14 +212,9 @@ test('maps a verified OIDC group claim through the administration UI into curren
     await page.getByText(displayName, { exact: true }).click()
     await expect(page).toHaveURL(/\/console$/)
 
-    const authResponse = await page.request.get('/api/v1/auth/me')
-    const authPayload = await authResponse.json() as {
-      code: number
-      data: { user: { group: string; permissions: string[] } }
-    }
-    expect(authPayload.code).toBe(0)
-    expect(authPayload.data.user.group).toBe('user')
-    expect(authPayload.data.user.permissions).toContain('short_link:create')
+    const mappedUser = await currentUser(page)
+    expect(mappedUser.group).toBe('user')
+    expect(mappedUser.permissions).toContain('short_link:create')
 
     const createdLinkResponse = await page.request.post('/api/v1/short-link/create', {
       data: { targetUrl: `https://example.com/oidc-group-mapping-${suffix}` },
@@ -229,29 +224,60 @@ test('maps a verified OIDC group claim through the administration UI into curren
       data: { shortLink: { id: string } }
     }
     expect(createdLinkPayload.code).toBe(0)
-    createdLinkID = createdLinkPayload.data.shortLink.id
+    createdLinkIDs.push(createdLinkPayload.data.shortLink.id)
+
+    await logout(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await loginWithGroupClaim(page, displayName, 'unknown')
+    await expect(page).toHaveURL(/\/console$/)
+
+    const unmappedUser = await currentUser(page)
+    expect(unmappedUser.id).toBe(mappedUser.id)
+    expect(unmappedUser.group).toBe('user')
+    expect(unmappedUser.permissions).not.toContain('short_link:create')
+    const deniedLinkResponse = await page.request.post('/api/v1/short-link/create', {
+      data: { targetUrl: `https://example.com/oidc-group-mapping-revoked-${suffix}` },
+    })
+    const deniedLinkPayload = await deniedLinkResponse.json() as {
+      code: number
+      data?: { shortLink?: { id: string } }
+    }
+    if (deniedLinkPayload.data?.shortLink?.id) createdLinkIDs.push(deniedLinkPayload.data.shortLink.id)
+    expect(deniedLinkResponse.status()).toBe(200)
+    expect(deniedLinkPayload.code).toBe(120001)
+    await expectNoHorizontalOverflow(page)
+
+    await logout(page)
+    await loginWithGroupClaim(page, displayName, 'missing')
+    await expect(page).toHaveURL(/\/login\?oidcError=login_failed$/)
+    await expect(page.getByText('单点登录未完成，请重新尝试。', { exact: true })).toBeVisible()
+    expect((await currentUser(page)).group).toBe('guest')
+    expect((await page.context().cookies()).some(cookie => cookie.name === 'moeurl_session')).toBe(false)
+    await expectNoHorizontalOverflow(page)
+  } catch (error) {
+    scenarioErrors.push(error)
   } finally {
     if (providerCreated) {
       try {
         await cleanupProviders(page, [providerKey])
       } catch (error) {
-        cleanupErrors.push(error)
+        scenarioErrors.push(error)
       }
     } else {
       try {
         await page.request.post('/api/v1/auth/logout', { data: {} })
         await localLogin(page)
       } catch (error) {
-        cleanupErrors.push(error)
+        scenarioErrors.push(error)
       }
     }
 
-    if (createdLinkID) {
+    for (const createdLinkID of createdLinkIDs) {
       try {
         const deletedLinkResponse = await page.request.post('/api/v1/admin/short-link/delete', { data: { id: createdLinkID } })
         expect((await deletedLinkResponse.json() as { code: number }).code).toBe(0)
       } catch (error) {
-        cleanupErrors.push(error)
+        scenarioErrors.push(error)
       }
     }
 
@@ -264,13 +290,16 @@ test('maps a verified OIDC group claim through the administration UI into curren
         }
         expect(refreshedGroupsPayload.code).toBe(0)
         const currentUserGroup = refreshedGroupsPayload.data.groups.find(({ key }) => key === 'user')
-        if (!currentUserGroup) throw new Error('Built-in user group disappeared before permission cleanup')
-        const restoreResponse = await page.request.post('/api/v1/admin/user-group/update-permissions', {
-          data: { groupKey: 'user', permissions: userPermissions, expectedUpdatedAt: currentUserGroup.updatedAt },
-        })
-        expect((await restoreResponse.json() as { code: number }).code).toBe(0)
+        if (currentUserGroup) {
+          const restoreResponse = await page.request.post('/api/v1/admin/user-group/update-permissions', {
+            data: { groupKey: 'user', permissions: userPermissions, expectedUpdatedAt: currentUserGroup.updatedAt },
+          })
+          expect((await restoreResponse.json() as { code: number }).code).toBe(0)
+        } else {
+          scenarioErrors.push(new Error('Built-in user group disappeared before permission cleanup'))
+        }
       } catch (error) {
-        cleanupErrors.push(error)
+        scenarioErrors.push(error)
       }
     }
 
@@ -290,13 +319,12 @@ test('maps a verified OIDC group claim through the administration UI into curren
           expect((await deleteGroupResponse.json() as { code: number }).code).toBe(0)
         }
       } catch (error) {
-        cleanupErrors.push(error)
+        scenarioErrors.push(error)
       }
     }
-
-    if (cleanupErrors.length > 0) {
-      throw new AggregateError(cleanupErrors, 'OIDC group mapping scenario cleanup failed')
-    }
+  }
+  if (scenarioErrors.length > 0) {
+    throw new AggregateError(scenarioErrors, 'OIDC group mapping scenario or cleanup failed')
   }
 })
 
@@ -384,11 +412,23 @@ async function logout(page: Page) {
   expect((await response.json() as { code: number }).code).toBe(0)
 }
 
+async function loginWithGroupClaim(page: Page, displayName: string, claim: 'unknown' | 'missing') {
+  const cookie = { name: 'moeurl_e2e_group_claim', domain: new URL(issuerURL).hostname, path: '/authorize' }
+  await page.context().addCookies([{ ...cookie, value: claim, httpOnly: true, sameSite: 'Lax' }])
+  try {
+    await page.goto('/login?redirect=/console')
+    await page.getByText(displayName, { exact: true }).click()
+    await expect(page).toHaveURL(claim === 'missing' ? /\/login\?oidcError=/ : /\/console$/)
+  } finally {
+    await page.context().clearCookies(cookie)
+  }
+}
+
 async function currentUser(page: Page) {
   const response = await page.request.get('/api/v1/auth/me')
   const payload = await response.json() as {
     code: number
-    data: { user: { id: string; username: string; nickname: string; group: string } }
+    data: { user: { id: string; username: string; nickname: string; group: string; permissions: string[] } }
   }
   expect(payload.code).toBe(0)
   return payload.data.user

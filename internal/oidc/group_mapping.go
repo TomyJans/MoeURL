@@ -37,7 +37,7 @@ func normalizeGroupMapping(input GroupMappingConfig) (GroupMappingConfig, error)
 	if !utf8.ValidString(result.ClaimName) || utf8.RuneCountInString(result.ClaimName) > maxOIDCGroupClaimNameRunes || hasControl(result.ClaimName) {
 		return GroupMappingConfig{}, ErrInvalidInput
 	}
-	if result.Enabled && result.ClaimName == "" {
+	if result.Enabled && blankGroupMappingField(result.ClaimName) {
 		return GroupMappingConfig{}, ErrInvalidInput
 	}
 	if len(input.Mappings) > maxOIDCGroupMappings {
@@ -49,7 +49,7 @@ func normalizeGroupMapping(input GroupMappingConfig) (GroupMappingConfig, error)
 		value := mapping.ExternalValue
 		groupKey := mapping.GroupKey
 		id, err := uuid.Parse(groupKey)
-		if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > maxOIDCExternalGroupRunes || hasControl(value) || err != nil || id == uuid.Nil || id.String() != groupKey {
+		if !utf8.ValidString(value) || blankGroupMappingField(value) || utf8.RuneCountInString(value) > maxOIDCExternalGroupRunes || hasControl(value) || err != nil || id == uuid.Nil || id.String() != groupKey {
 			return GroupMappingConfig{}, ErrInvalidInput
 		}
 		if _, exists := seenValues[value]; exists {
@@ -62,6 +62,13 @@ func normalizeGroupMapping(input GroupMappingConfig) (GroupMappingConfig, error)
 		return strings.Compare(left.ExternalValue, right.ExternalValue)
 	})
 	return result, nil
+}
+
+// blankGroupMappingField mirrors JavaScript trim's whitespace-only check while preserving every accepted string exactly.
+func blankGroupMappingField(value string) bool {
+	return strings.TrimFunc(value, func(r rune) bool {
+		return r == '\uFEFF' || unicode.IsSpace(r)
+	}) == ""
 }
 
 func decodeGroupMapping(data []byte) (GroupMappingConfig, error) {
