@@ -332,6 +332,8 @@ func TestValidateEnabledProviderRuntimeRejectsCorruptedRows(t *testing.T) {
 	}
 	for _, mutate := range []func(*sqlc.OidcProvider){
 		func(row *sqlc.OidcProvider) { row.ID.Valid = false },
+		func(row *sqlc.OidcProvider) { row.GroupMapping = []byte(`{"enabled":"true"}`) },
+		func(row *sqlc.OidcProvider) { row.GroupMapping = []byte(`{"enabled":true,"claimName":""}`) },
 		func(row *sqlc.OidcProvider) { row.AllowedEmailDomains = []byte(`{}`) },
 		func(row *sqlc.OidcProvider) { row.ClientID = "" },
 		func(row *sqlc.OidcProvider) { row.JwksUri = "http://remote.example.com/jwks" },

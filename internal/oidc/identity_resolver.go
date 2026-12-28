@@ -57,10 +57,10 @@ func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider
 			if row.Status != "active" || row.DeletedAt.Valid {
 				return ErrUserDisabled
 			}
-				var lockedUserID uuid.UUID
-				if err := tx.QueryRow(ctx, `select id from app_user where id = $1 for update`, row.UserID).Scan(&lockedUserID); err != nil {
-					return err
-				}
+			var lockedUserID uuid.UUID
+			if err := tx.QueryRow(ctx, `select id from app_user where id = $1 for update`, row.UserID).Scan(&lockedUserID); err != nil {
+				return err
+			}
 			if err := queries.TouchExternalIdentity(ctx, sqlc.TouchExternalIdentityParams{ProviderID: provider.ID, Subject: claims.Subject}); err != nil {
 				return err
 			}

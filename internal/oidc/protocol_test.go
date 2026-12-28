@@ -308,8 +308,28 @@ func TestStandardProtocolCachesRemoteKeySets(t *testing.T) {
 	}
 }
 
+func TestStandardProtocolRequiresConfiguredTopLevelGroupClaim(t *testing.T) {
+	config := GroupMappingConfig{Enabled: true, ClaimName: "groups"}
+	for _, claims := range []map[string]any{
+		{"nested": map[string]any{"groups": "staff"}},
+		{"groups": []any{"staff", false}},
+	} {
+		if err := exchangeProtocolTokenWithMapping(t, claims, config); !errors.Is(err, ErrLoginFailed) {
+			t.Fatalf("missing or malformed top-level claim: %v", err)
+		}
+	}
+	if err := exchangeProtocolTokenWithMapping(t, map[string]any{"groups": "staff"}, config); err != nil {
+		t.Fatalf("valid top-level claim rejected: %v", err)
+	}
+}
+
 // exchangeProtocolTokenWithClaims signs one otherwise valid token with selected audience claims.
 func exchangeProtocolTokenWithClaims(t *testing.T, overrides map[string]any) error {
+	t.Helper()
+	return exchangeProtocolTokenWithMapping(t, overrides, GroupMappingConfig{})
+}
+
+func exchangeProtocolTokenWithMapping(t *testing.T, overrides map[string]any, mapping GroupMappingConfig) error {
 	t.Helper()
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -347,7 +367,8 @@ func exchangeProtocolTokenWithClaims(t *testing.T, overrides map[string]any) err
 	t.Cleanup(server.Close)
 
 	_, err = NewStandardProtocol(server.Client()).ExchangeAndVerify(t.Context(), RuntimeProvider{
-		IssuerURL: server.URL, ClientID: "client-id", ClientSecret: "secret",
+		GroupMapping: mapping,
+		IssuerURL:    server.URL, ClientID: "client-id", ClientSecret: "secret",
 		TokenEndpoint: server.URL + "/token", JWKSURI: server.URL + "/jwks",
 	}, "https://links.example.com/callback", "code", "verifier")
 	return err

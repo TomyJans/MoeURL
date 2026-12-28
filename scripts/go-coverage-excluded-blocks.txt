@@ -118,12 +118,28 @@ github.com/TomyJan/MoeURL/internal/user/group_service.go:107.17,109.4
 # Discovery validates the issuer URL before request construction, so net/http cannot reject the derived URL.
 github.com/TomyJan/MoeURL/internal/oidc/discovery.go:39.16,41.3
 
-# net/mail accepts only an address containing a valid local part and domain before this defensive split check.
-github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:115.35,117.3
-
 # Provider domains are validated []string values, so encoding/json cannot fail while marshaling them.
-github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:285.16,287.3
-github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:363.16,365.3
+github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:305.16,307.3
+github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:309.16,311.3
+github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:394.16,396.3
+github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:398.16,400.3
+
+# Group-mapping target validation runs after the provider snapshot has been
+# normalized and the SQL validator has accepted every target. Query failure
+# between those statements is a database/context fault, while an invalid
+# boolean result would require violating the SQL aggregate contract.
+github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:123.17,125.4
+github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:126.34,128.4
+# Normalization and the SQL validator both require canonical non-nil UUID
+# targets, so this final defensive check has no supported invalid input.
+github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:146.64,148.3
+# net/mail has already accepted and normalized a complete mailbox above, so
+# the separator guard is defensive for parser-contract changes.
+github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:192.35,194.3
+# The typed ID-token claim decode succeeded immediately before this optional
+# raw-claim decode. A second decode failure is a defensive library-contract
+# path with no independent application input.
+github.com/TomyJan/MoeURL/internal/oidc/protocol.go:82.52,84.4
 
 # AES-256 keys are length-checked before construction; the standard AES and GCM constructors cannot reject this configuration.
 github.com/TomyJan/MoeURL/internal/oidc/secret.go:40.16,42.3

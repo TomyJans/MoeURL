@@ -97,6 +97,7 @@ test('maps a verified OIDC group claim through the administration UI into curren
   const displayName = `Mapped SSO ${providerKey}`
   const groupName = `Mapped permission ${providerKey}`
   const suffix = randomBytes(6).toString('hex')
+  const desktopViewport = page.viewportSize() ?? { width: 1280, height: 720 }
   let userPermissions: string[] | undefined
   let groupKey: string | undefined
   const createdLinkIDs: string[] = []
@@ -156,39 +157,31 @@ test('maps a verified OIDC group claim through the administration UI into curren
     expect(providerResult.code).toBe(0)
     providerCreated = true
 
-    const providerListResponse = await page.request.get('/api/v1/admin/oidc/provider/list')
-    const providerListPayload = await providerListResponse.json() as {
-      code: number
-      data: { providers: Array<{ id: string; key: string; displayName: string; issuerUrl: string; clientId: string; allowedEmailDomains: string[]; enabled: boolean; updatedAt: string }> }
-    }
-    expect(providerListPayload.code).toBe(0)
-    const mappedProvider = providerListPayload.data.providers.find(({ key }) => key === providerKey)
-    if (!mappedProvider) throw new Error('Mapped OIDC provider disappeared before group-mapping setup')
-    const mappedProviderResponse = await page.request.post('/api/v1/admin/oidc/provider/update', {
-      data: {
-        id: mappedProvider.id,
-        displayName: mappedProvider.displayName,
-        issuerUrl: mappedProvider.issuerUrl,
-        clientId: mappedProvider.clientId,
-        clientSecret: { mode: 'preserve' },
-        allowedEmailDomains: mappedProvider.allowedEmailDomains,
-        enabled: mappedProvider.enabled,
-        expectedUpdatedAt: mappedProvider.updatedAt,
-        groupMapping: { enabled: true, claimName: 'groups', mappings: [{ externalValue: 'e2e-support', groupKey }] },
-      },
-    })
-    const mappedProviderPayload = await mappedProviderResponse.json() as { code: number }
-    expect(mappedProviderPayload.code).toBe(0)
-
     await page.goto('/admin/setting')
     await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
-    await page.reload()
-    await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
+    await page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true }).check()
+    await page.getByTestId('oidc-group-mapping-claim').locator('input').fill('groups')
+    await page.getByTestId('oidc-group-mapping-add').click()
+    await page.getByTestId('oidc-group-mapping-external').locator('input').fill('e2e-support')
+    const targetGroup = page.getByTestId('oidc-group-mapping-target').locator('input[role="combobox"]')
+    await expect(targetGroup).toBeEnabled()
+    await targetGroup.press('Enter')
+    await page.getByRole('option', { name: groupName, exact: true }).click()
+    await page.getByTestId('oidc-group-mapping-add').click()
+    await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(2)
+    await page.getByTestId('oidc-group-mapping-remove').last().click()
+    await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(1)
+
+    await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByTestId('oidc-group-mapping')).toBeVisible()
     await expect(page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true })).toBeChecked()
     await expect(page.getByTestId('oidc-group-mapping-claim').locator('input')).toHaveValue('groups')
     await expect(page.getByTestId('oidc-group-mapping-external').locator('input')).toHaveValue('e2e-support')
-    await expect(page.getByTestId('oidc-group-mapping-target').locator('input[role="combobox"]')).toHaveValue(groupName)
+    await expect(targetGroup).toHaveValue(groupName)
+    await targetGroup.scrollIntoViewIfNeeded()
+    await expect(targetGroup).toBeInViewport()
+    await expectNoHorizontalOverflow(page)
+    await page.setViewportSize(desktopViewport)
 
     const updateResponsePromise = page.waitForResponse(response =>
       new URL(response.url()).pathname === '/api/v1/admin/oidc/provider/update' && response.request().method() === 'POST',
@@ -206,6 +199,14 @@ test('maps a verified OIDC group claim through the administration UI into curren
       mappings: [{ externalValue: 'e2e-support', groupKey }],
     })
     expect(serializedPayloadIncludesSecret(updatePayload, clientSecret)).toBe(false)
+    await page.reload()
+    await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
+    await expect(page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true })).toBeChecked()
+    await expect(page.getByTestId('oidc-group-mapping-claim').locator('input')).toHaveValue('groups')
+    await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(1)
+    await expect(page.getByTestId('oidc-group-mapping-external').locator('input')).toHaveValue('e2e-support')
+    await expect(targetGroup).toHaveValue(groupName)
+    await expectNoHorizontalOverflow(page)
 
     await logout(page)
     await page.goto('/login?redirect=/console')

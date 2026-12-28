@@ -1205,3 +1205,9 @@ OIDC 运行时配置成对出现：`MOEURL_PUBLIC_BASE_URL` 是无用户信息�
 当任务涉及新版本设计、跨模块功能开发、生产化交付，或用户要求 Agent 独立完成设计、文档、开发、测试和提交时，必须遵循 [Agent 自主交付规范](agent-delivery-guidelines.md)。
 
 该规范是通用工程工作法，不承载具体版本需求。具体版本的产品范围、功能规格、实施计划、任务清单和验收记录仍按本文档的文档分层规则分别维护。
+
+## v0.95.0 自动组映射基线
+
+v0.95.0 新增 OIDC Provider 组映射 JSONB 配置及其 SQLC 读写查询。数据库通过 migration 00052 建立自动组关系的来源约束，身份 Resolver 在现有权限并集基础上按 Provider 与外部 subject 同步自动补充组，保留手动成员关系和其他来源关系。
+
+管理接口继续使用 API v1 语义路径和业务错误码，Provider 更新遵循 updated_at 乐观并发。callback 使用已验证 ID Token 顶层 claim，映射关闭时不解析组 claim。真实测试覆盖 PostgreSQL migration、callback、Resolver、Provider API、管理页面保存与移除、窄屏布局及未知或缺失 claim 的拒绝路径。

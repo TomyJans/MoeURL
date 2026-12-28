@@ -64,6 +64,7 @@ github.com/TomyJan/MoeURL/internal/middleware/response_writer.go
 github.com/TomyJan/MoeURL/internal/middleware/security_headers.go
 github.com/TomyJan/MoeURL/internal/oidc/cleanup.go
 github.com/TomyJan/MoeURL/internal/oidc/discovery.go
+github.com/TomyJan/MoeURL/internal/oidc/group_mapping.go
 github.com/TomyJan/MoeURL/internal/oidc/handler.go
 github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go
 github.com/TomyJan/MoeURL/internal/oidc/login_service.go

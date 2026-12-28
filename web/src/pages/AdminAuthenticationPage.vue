@@ -336,8 +336,7 @@ function save() {
 /** Discards a stale provider draft only after the user explicitly reloads the latest server revision. */
 function reloadSelectedProvider() {
   const latest = selectedProvider.value
-  if (!canReloadSelectedProvider(mutation.isPending.value, latest?.id, conflictedProviderIDs)) return
-  if (!latest) return
+  if (!latest || !canReloadSelectedProvider(mutation.isPending.value, latest.id, conflictedProviderIDs)) return
   fillDraft(latest)
   feedback.value = ''
 }

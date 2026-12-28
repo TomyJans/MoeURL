@@ -3,6 +3,7 @@ package oidc
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,6 +41,7 @@ func TestExtractGroupClaimRejectsMissingMalformedAndOversizedClaims(t *testing.T
 		raw  string
 	}{
 		{name: "missing", raw: ""},
+		{name: "unterminated string", raw: `"staff`},
 		{name: "null", raw: `null`},
 		{name: "number", raw: `42`},
 		{name: "mixed array", raw: `["staff",42]`},
@@ -53,6 +55,41 @@ func TestExtractGroupClaimRejectsMissingMalformedAndOversizedClaims(t *testing.T
 				t.Fatalf("extractGroupClaim() error = %v, want ErrLoginFailed", err)
 			}
 		})
+	}
+}
+
+func TestGroupMappingRuleLimitsAndUniqueness(t *testing.T) {
+	const key = "123e4567-e89b-12d3-a456-426614174000"
+	config := GroupMappingConfig{Enabled: true, ClaimName: "groups"}
+	for i := 0; i < maxOIDCGroupMappings; i++ {
+		config.Mappings = append(config.Mappings, GroupMappingRule{ExternalValue: fmt.Sprintf("team-%03d", i), GroupKey: key})
+	}
+	if _, err := normalizeGroupMapping(config); err != nil {
+		t.Fatalf("maximum number of distinct rules rejected: %v", err)
+	}
+	config.Mappings = append(config.Mappings, GroupMappingRule{ExternalValue: "overflow", GroupKey: key})
+	if _, err := normalizeGroupMapping(config); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("too many rules: %v", err)
+	}
+	config.Mappings = config.Mappings[:2]
+	config.Mappings[1] = GroupMappingRule{ExternalValue: config.Mappings[0].ExternalValue, GroupKey: "123e4567-e89b-12d3-a456-426614174001"}
+	if _, err := normalizeGroupMapping(config); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("ambiguous external value: %v", err)
+	}
+}
+
+func TestGroupMappingTargetRequiresCanonicalCustomGroup(t *testing.T) {
+	const key = "123e4567-e89b-12d3-a456-426614174000"
+	if err := validateMappingTarget(key, false); err != nil {
+		t.Fatalf("valid custom group rejected: %v", err)
+	}
+	if err := validateMappingTarget(key, true); err == nil {
+		t.Fatal("accepted builtin group")
+	}
+	for _, invalid := range []string{"", "admin", "00000000-0000-0000-0000-000000000000", strings.ToUpper(key)} {
+		if err := validateMappingTarget(invalid, false); err == nil {
+			t.Fatalf("accepted invalid custom group key %q", invalid)
+		}
 	}
 }
 

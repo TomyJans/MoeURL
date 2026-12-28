@@ -2,7 +2,7 @@
 
 ## 当前实施入口（2026-12-28，v0.95.0）
 
-[v0.95.0 OIDC 自动组映射](product/scope-v0.95.0.md)及其[设计](specs/2026-12-28-v0.95.0-oidc-group-mapping-design.md)已批准，当前处于实现阶段。批准合同接受 ID Token 顶层 claim 的单个非空字符串或字符串数组，v0.94.0 历史验收缺口继续保留为未完成且不阻塞本版独立实施。当前工作树有未提交实现，尚不能据此宣称整版完成；任务与证据边界见[计划](implementation/v0.95.0-plan.md)、[任务](implementation/v0.95.0-tasks.md)和[验收](implementation/v0.95.0-acceptance.md)。
+[v0.95.0 OIDC 自动组映射](product/scope-v0.95.0.md)及其[设计](specs/2026-12-28-v0.95.0-oidc-group-mapping-design.md)已批准。批准合同接受 ID Token 顶层 claim 的单个非空字符串或字符串数组，本地最终候选的完整门禁已通过，独立终审、最终提交、目标 CI、合并和发布仍待完成。v0.94.0 历史验收缺口继续保留为未完成且不阻塞本版独立实施。任务与证据边界见[计划](implementation/v0.95.0-plan.md)、[任务](implementation/v0.95.0-tasks.md)和[验收](implementation/v0.95.0-acceptance.md)。
 
 ## v0.94.0 历史状态（2026-11-29）
 

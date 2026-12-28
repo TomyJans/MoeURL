@@ -765,3 +765,9 @@ SQLite 对个人部署友好，但 MoeURL 后续会涉及访问事件、统计�
 - [v0.0.1 验收清单](v0.0.1-acceptance.md)
 
 如后续调整核心技术栈，应先更新本文档，再同步更新相关实施文档。
+
+## v0.95.0 OIDC 自动组映射决策
+
+OIDC Provider 的组映射配置保存在 oidc_provider.group_mapping JSONB 中。配置只允许规范化后的自定义用户组 UUID，禁止内置组、空值、重复外部值和不受限制的字符串。callback 仅在 Provider 启用映射时解析已验证 ID Token 的顶层 claim，接受单个非空字符串或字符串数组，并在同一身份事务内按 Provider／subject 来源删除和重建自动补充组关系。
+
+身份 Resolver 在读取最终权限时合并手动成员关系与自动映射关系，自动关系按来源隔离，重复登录会以当前 claim 快照同步。Provider 管理 API 使用现有 updated_at 乐观并发，保存、移除和冲突均由真实 API 与中英文 Vuetify 管理界面表达。
