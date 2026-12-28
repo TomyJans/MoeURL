@@ -88,11 +88,16 @@ for (const language of ['zh-CN', 'en'] as const) for (const width of [1280, 390,
           const controls = [...text.colors, ...text.levels, `${text.size}: 1024 px`, `${text.border}: ${text.wide}`, text.close]
           for (const name of controls) {
             const control = dialog.getByRole('button', { name, exact: true })
-            if (width < 390) await control.focus()
+            await control.focus()
+            await expect(control).toBeFocused()
             await expect(control).toBeInViewport({ ratio: 1 })
           }
           const png = dialog.getByRole('link', { name: text.png, exact: true }), svg = dialog.getByRole('link', { name: text.svg, exact: true })
-          for (const link of [png, svg]) { if (width < 390) await link.focus(); await expect(link).toBeInViewport({ ratio: 1 }) }
+          for (const link of [png, svg]) {
+            await link.focus()
+            await expect(link).toBeFocused()
+            await expect(link).toBeInViewport({ ratio: 1 })
+          }
           await border.focus(); await page.keyboard.press('Tab'); await expect(png).toBeFocused()
           await page.keyboard.press('Tab'); await expect(svg).toBeFocused()
           await page.keyboard.press('Tab'); await expect(dialog.getByRole('button', { name: text.close, exact: true })).toBeFocused()

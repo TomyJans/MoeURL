@@ -105,12 +105,15 @@ for (const language of ['zh-CN', 'en'] as const) for (const width of [1280, 390,
         } finally { page.off('request', observe) }
         if (entry === 'home') {
           for (const name of [...text.colors, ...text.levels, `${text.size}: 1024 px`, text.close]) {
-            if (width === 375) await dialog.getByRole('button', { name, exact: true }).focus()
-            await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+            const button = dialog.getByRole('button', { name, exact: true })
+            await button.focus()
+            await expect(button).toBeFocused()
+            await expect(button).toBeInViewport({ ratio: 1 })
           }
           for (const name of [text.png, text.svg]) {
             const download = dialog.getByRole('link', { name, exact: true })
-            if (width === 375) await download.focus()
+            await download.focus()
+            await expect(download).toBeFocused()
             await expect(download).toBeInViewport({ ratio: 1 })
           }
           const png = dialog.getByRole('link', { name: text.png, exact: true })

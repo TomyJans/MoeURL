@@ -56,12 +56,16 @@ for (const language of ['zh-CN', 'en'] as const) for (const width of [1280, 390,
           // Notification close buttons may expire while the dialog remains open.
           // Verify every stable QR control by name, without hiding notifications.
           for (const name of [...text.colors, ...text.levels, text.close]) {
-            if (width === 375) await dialog.getByRole('button', { name, exact: true }).focus()
-            await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+            const button = dialog.getByRole('button', { name, exact: true })
+            await button.focus()
+            await expect(button).toBeFocused()
+            await expect(button).toBeInViewport({ ratio: 1 })
           }
           for (const name of [text.png, text.svg]) {
-            if (width === 375) await dialog.getByRole('link', { name, exact: true }).focus()
-            await expect(dialog.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 })
+            const link = dialog.getByRole('link', { name, exact: true })
+            await link.focus()
+            await expect(link).toBeFocused()
+            await expect(link).toBeInViewport({ ratio: 1 })
           }
           // Short screens permit normal scrolling; larger viewports retain simultaneous visibility.
           if (width === 375) {
