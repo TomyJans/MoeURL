@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.108.9",
-    "chart.js": "^4.6.3",
+    "chart.js": "^4.6.4",
     "pinia": "^4.1.1",
     "qrcode": "^1.5.4",
     "vee-validate": "^4.15.1",
