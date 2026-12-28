@@ -778,7 +778,7 @@ describe('deployment configuration', () => {
   it('includes every backend coverage target package in the CI coverage command', () => {
     const workflow = readFileSync(resolve(repositoryRoot, '.github/workflows/code-check.yml'), 'utf8')
     const targetList = readFileSync(resolve(repositoryRoot, 'scripts/go-coverage-targets.txt'), 'utf8')
-    const coverageJob = workflowJob(workflow, 'test-coverage')
+    const coverageJob = workflowJob(workflow, 'backend-coverage')
     const coverageCommand = coverageJob.split('go test \\')[1]?.split('-coverprofile=')[0] ?? ''
     const targetPackages = new Set([...targetList.matchAll(/^github\.com\/TomyJan\/MoeURL\/(internal\/[^/]+)\//gm)]
       .map((match) => `./${match[1]}`))
