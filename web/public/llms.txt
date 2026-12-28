@@ -1,0 +1,26 @@
+# MoeURL
+
+> MoeURL 是轻量的自托管短链接服务，提供受控的公开跳转入口。
+
+Base URL: https://zi5.cc/
+
+## 公开页面
+
+- [首页](https://zi5.cc/): 短链接服务的稳定公开入口。
+
+## 机器可读入口
+
+- [robots.txt](https://zi5.cc/robots.txt): 公开抓取规则和 sitemap 入口。
+- [sitemap.xml](https://zi5.cc/sitemap.xml): 允许索引的公开首页清单。
+
+## 项目文档
+
+- [源代码仓库](https://github.com/TomyJans/MoeURL): 项目源码、开发约定和发布记录。
+- [项目文档](https://github.com/TomyJans/MoeURL/tree/master/docs): 产品范围、技术决策和维护说明。
+
+## 内容边界
+
+- 短链接目标由运行时生成；单个 `/go/{slug}` 地址不会在此文件或 sitemap 中枚举。
+- 登录、个人资料、控制台和管理路径属于账户范围，不是公开索引入口。
+- 本文件用于辅助发现，不是访问控制策略，也不保证搜索排名、模型检索或引用。
+- 当前允许公开抓取；搜索、训练和用户触发爬虫规则分别列出。

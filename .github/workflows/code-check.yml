@@ -129,8 +129,8 @@ jobs:
         working-directory: web
         run: pnpm test
 
-  test-coverage:
-    name: Test Coverage
+  backend-coverage:
+    name: Backend Coverage
     runs-on: ubuntu-latest
 
     steps:
@@ -145,21 +145,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          package_json_file: web/package.json
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version-file: web/package.json
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-
-      - name: Install frontend dependencies
-        working-directory: web
-        run: pnpm install --frozen-lockfile
 
       - name: Backend test coverage
         run: |
@@ -186,9 +175,47 @@ jobs:
             -coverprofile="$GITHUB_WORKSPACE/coverage.out"
           node scripts/go-coverage-threshold.mjs "$GITHUB_WORKSPACE/coverage.out" 100 --include-from=scripts/go-coverage-targets.txt --exclude-blocks-from=scripts/go-coverage-excluded-blocks.txt
 
+  frontend-coverage:
+    name: Frontend Coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/package.json
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
       - name: Frontend test coverage
         working-directory: web
         run: pnpm test:coverage
+
+  test-coverage:
+    name: Test Coverage
+    if: always()
+    needs: [backend-coverage, frontend-coverage]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both coverage checks to pass
+        env:
+          BACKEND_COVERAGE_RESULT: ${{ needs.backend-coverage.result }}
+          FRONTEND_COVERAGE_RESULT: ${{ needs.frontend-coverage.result }}
+        run: test "$BACKEND_COVERAGE_RESULT" = success && test "$FRONTEND_COVERAGE_RESULT" = success
 
   backend-security:
     name: Backend Security
@@ -207,7 +234,7 @@ jobs:
           # Use a patched Go 1.26 toolchain for vulnerability scanning.
           # The module baseline remains Go 1.26.8+, while govulncheck reports
           # standard-library issues against the exact toolchain in use.
-          go-version: '1.26.10'
+          go-version: '1.26.12'
           cache: true
 
       - name: Race tests
@@ -225,9 +252,14 @@ jobs:
           git diff --exit-code -- internal/db/sqlc
           test -z "$(git ls-files --others --exclude-standard -- internal/db/sqlc)"
 
-  e2e:
-    name: E2E
+  e2e-shards:
+    name: E2E shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout
@@ -255,13 +287,14 @@ jobs:
         working-directory: web
         env:
           MOEURL_E2E_BROWSER_CHANNEL: chrome
-        run: pnpm test:e2e
+          MOEURL_E2E_COMPOSE_PROJECT: moeurl-e2e-ci-${{ matrix.shard }}
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
 
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: web/playwright-report
           if-no-files-found: ignore
 
@@ -269,9 +302,20 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-test-results
+          name: playwright-test-results-${{ matrix.shard }}
           path: web/test-results
           if-no-files-found: ignore
+
+  e2e:
+    name: E2E
+    if: always()
+    needs: [e2e-shards]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every isolated E2E shard to pass
+        env:
+          E2E_SHARDS_RESULT: ${{ needs.e2e-shards.result }}
+        run: test "$E2E_SHARDS_RESULT" = success
 
   build:
     name: Build
