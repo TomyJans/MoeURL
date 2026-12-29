@@ -2,6 +2,10 @@
 
 ## 当前开发（2026-12-29，v0.95.0）
 
+[PR #506](https://github.com/TomyJans/MoeURL/pull/506) 已于 2026-12-29 正常 squash 合并为 `3220962664dd49631a5de8336407c7e35e380c5b`。准确合并提交的 [主分支 CI](https://github.com/TomyJans/MoeURL/actions/runs/52480493201) 全部 11 个 jobs 通过，完整 E2E 为 558/558。批准候选审查、合并与目标 CI 的准确证据见[验收第 8 节](../implementation/v0.95.0-acceptance.md#8-pr-506-合并与目标-ci)。历史 RED 证据和恢复归档缺口继续保留，整版尚未验收，未发布或部署。
+
+以下保留合并前的文档快照。
+
 [v0.95.0 OIDC 自动组映射](scope-v0.95.0.md)的范围、设计与实现及历史验证已有记录。PR #506 审查修复已收于签名提交 `7d53aca5`，随后普通合入 master 的 PR #505 与依赖更新，代码候选为 `638603ec`。Node 26.3.0、pnpm 11.5.0 下完整前端 coverage 为 300 文件、7,438 项及四项 100%，类型、lint、构建通过。真实四 worker 路由与替换 worker 探针 1/1、独立清理探针 2/2 通过。Go 1.26.12 配合真实 Docker PostgreSQL 的完整后端测试、100.00% 业务 coverage、10/10 threshold 脚本测试、全量 vet 与 SQLC v1.30.0 生成零漂移均通过。第二轮又修复管理原始 JSON 校验、映射字段审计、端口分配、来源组摘要和配置引用阻删，相关 273 项前端及后端定向门禁通过，路由探针最终 5/5。本次文档记录时，最新候选的目标 CI、全站 E2E、线上审查闭环、PR 合并和正式发布尚待各自证据，整版保持未验收。完整本地记录及审查裁决见[PR #506 集成记录](../implementation/pr506-review-resolution.md)，最终远程结果按 PR 当前准确 head 单独核验。v0.94.0 历史验收缺口保持未完成。准确任务与验收状态见[任务清单](../implementation/v0.95.0-tasks.md)和[验收记录](../implementation/v0.95.0-acceptance.md)。
 
 ## 当前开发（2026-11-29，v0.94.0）
