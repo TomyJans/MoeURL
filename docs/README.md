@@ -2,7 +2,7 @@
 
 ## 当前设计（2026-12-29，v0.96.0）
 
-[本地账号主动绑定 OIDC 身份](product/scope-v0.96.0.md)已通过独立设计审查及 F1–F3 定向复审，设计已批准。已有本地密码的本人先证明当前密码，再验证新外部身份，绑定不替换当前 Session 或写入自动组。独立 callback 需要在 IdP 客户端追加允许 URI。Task 1 的进程内当前密码证明与 Task 2 的临时尝试数据层已实现，本地完整 db／auth／oidc 回归及 SQLC 双次生成检查通过，其他绑定切片与整版门禁仍待实施，历史验收缺口保留，未发布部署。见[规格](specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)、[技术设计](superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)、[计划](implementation/v0.96.0-plan.md)、[任务](implementation/v0.96.0-tasks.md)和[验收](implementation/v0.96.0-acceptance.md)。
+[本地账号主动绑定 OIDC 身份](product/scope-v0.96.0.md)已通过独立设计审查及 F1–F3 定向复审，设计已批准。已有本地密码的本人先证明当前密码，再验证新外部身份，绑定不替换当前 Session 或写入自动组。独立 callback 需要在 IdP 客户端追加允许 URI。Task 1–3 的密码证明、临时尝试和后端绑定闭环已实现，后端本地验证及独立复审状态见验收第 8 节，前端与整版门禁仍待完成，历史验收缺口保留，未发布部署。见[规格](specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)、[技术设计](superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)、[计划](implementation/v0.96.0-plan.md)、[任务](implementation/v0.96.0-tasks.md)和[验收](implementation/v0.96.0-acceptance.md)。
 
 ## 当前实施入口（2026-12-29，v0.95.0）
 

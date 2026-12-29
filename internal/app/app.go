@@ -252,6 +252,8 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		deps.Password = authService
 		deps.CurrentUser = authService
 		deps.SystemSettings = settingsService
+		identityLinkService := oidc.NewIdentityLinkService(pool, authService, oidc.NewStandardProtocol(oidcHTTPClient), secretBox, cfg.PublicBaseURL, cfg.Env == "development")
+		deps.OIDCIdentityLink = identityLinkService
 		deps.OIDCProvider = oidc.NewProviderServiceWithLoginPolicy(pool, permissionService, discoverer, secretBox, cfg.PublicBaseURL, cfg.Env == "development", loginPolicy)
 		deps.AnalyticsCountryHeader = cfg.AnalyticsCountryHeader
 		deps.SecureCookies = cfg.Env == "production"
@@ -283,6 +285,9 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 				},
 				func(ctx context.Context) { runSessionCleanup(sessionService, ctx, sessionCleanupInterval, logger) },
 				func(ctx context.Context) {
+					identityLinkService.RunIdentityLinkAttemptCleanup(ctx, oidcAttemptCleanupInterval, logger)
+				},
+				func(ctx context.Context) {
 					loginService.RunLoginAttemptCleanup(ctx, oidcAttemptCleanupInterval, logger)
 				},
 			)
@@ -296,6 +301,9 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 					runLoginAttemptCleanup(authService, ctx, loginAttemptCleanupInterval, logger)
 				},
 				func(ctx context.Context) { runSessionCleanup(sessionService, ctx, sessionCleanupInterval, logger) },
+				func(ctx context.Context) {
+					identityLinkService.RunIdentityLinkAttemptCleanup(ctx, oidcAttemptCleanupInterval, logger)
+				},
 			)
 		}
 	}

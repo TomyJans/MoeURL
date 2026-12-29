@@ -95,3 +95,6 @@ func (s *Service) VerifyCurrentPassword(ctx context.Context, sessionID string, c
 	}
 	return account.UserID, nil
 }
+
+// SupportsLocalPassword reports whether the stored hash supports current local credential proof.
+func SupportsLocalPassword(encodedHash string) bool { return isSupportedPasswordHash(encodedHash) }

@@ -391,3 +391,20 @@ func TestVerifyCurrentPasswordOperationDeadline(t *testing.T) {
 		t.Fatalf("bounded proof id=%q error=%v", id, err)
 	}
 }
+
+// Shared eligibility must reject malformed and unsupported stored hashes without changing login state.
+func TestSupportsLocalPasswordCredentialShape(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{loginDummyPasswordHash, true},
+		{"", false},
+		{"$argon2id$v=19$m=1,t=1,p=4$Br1VkWYfZh4At1JIZgluRg$oo5ZbILTTrshpMQUQxgjSWh7sJJWbxt8i+KrE+Vu2sI", false},
+		{"$argon2id$v=19$m=65536,t=1,p=4$bad$bad", false},
+	} {
+		if got := SupportsLocalPassword(tc.value); got != tc.want {
+			t.Fatalf("local credential capability = %v, want %v", got, tc.want)
+		}
+	}
+}

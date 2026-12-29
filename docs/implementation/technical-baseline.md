@@ -2,7 +2,7 @@
 
 ## v0.96.0 设计中的增量契约
 
-[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前仅进程内当前密码证明端口已实现并通过本地完整 auth 测试，所列 HTTP 端点仍未实现，不能把规划端点当作可用 API。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
+[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。个人设置面板和管理员新增回调展示仍由 Task 4 实施。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
 
 ## 前端检查与仓库迁移维护
 
@@ -1238,4 +1238,12 @@ v0.95.0 新增 OIDC Provider 组映射 JSONB 配置及其 SQLC 读写查询。�
 
 Task 2 新增 Goose `00053_oidc_identity_link_attempt.sql` 与 `queries/oidc_identity_link.sql`，仍通过 `go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate` 生成数据库访问代码。四类摘要强制 32 bytes，verifier 密文非空，提供商和本人外键按物理删除级联。尝试五分钟 TTL 由数据库时钟生成，消费以 state／浏览器摘要为条件原子删除并返回数据库时间，清理固定每批 500 条并使用 `SKIP LOCKED`。
 
-目录查询仅返回 key、displayName、数据库可用性和本人的 linked 状态，包含本人已绑定的软删除来源。业务层须再检查运行配置和当前 actor。审计查询将 actor 与 resource 同时固定为传入的本人 UUID，元数据固定为 `user`／`credential_change`／`external_identity`，不得接收 provider 或 subject 值。准确账号／Session 的事务前提复用既有 auth 查询。当前是数据层切片，业务集成与完整版本门禁分别见 [v0.96.0 计划](v0.96.0-plan.md)和[验收](v0.96.0-acceptance.md)。
+目录查询仅返回 key、displayName、数据库可用性和本人的 linked 状态，包含本人已绑定的软删除来源。业务层须再检查运行配置和当前 actor。审计查询将 actor 与 resource 同时固定为传入的本人 UUID，元数据固定为 `user`／`credential_change`／`external_identity`，不得接收 provider 或 subject 值。准确账号／Session 的事务前提复用既有 auth 查询。Task 3 已补齐业务集成，数据层历史证据与完整版本门禁分别见 [v0.96.0 计划](v0.96.0-plan.md)和[验收](v0.96.0-acceptance.md)。
+
+## v0.96.0 后端本人绑定基线
+
+Task 3 新增 `GET /api/v1/account/oidc/identities`、`POST /api/v1/account/oidc/{providerKey}/link/start` 和独立 `GET /api/v1/account/oidc/{providerKey}/link/callback`。前两个入口强制单个规范 UUID 的 expected-user header，回调通过已消费 attempt、准确原始 Session Cookie 和浏览器证明识别本人。全部入口使用 no-store，开始只接受 8 KiB 内的严格单对象 JSON。内部 Start 的四字段均禁止 JSON 序列化，处理器仅公开 authorizationUrl／expiresAt 两字段。
+
+绑定使用独立 16 个 start 和 8 个 callback 槽位，操作期限为 10 秒。密码证明复用同一个 `auth.Service`，事务外完成；最终事务依次锁 Provider、外部身份 advisory、本人和准确 Session。只创建 `external_identity` 及同事务固定元数据审计，同本人重放为 no-op，不写组、账号资料或 Session。只有身份插入的唯一约束错误映射统一冲突，审计存储错误保留基础设施分类。
+
+应用在 `internal/app/app.go` 接入服务和每分钟清理，一轮至多四批，每批 SQL 固定 500 条并跳过持锁记录。Provider 管理 DTO 追加 `linkCallbackUrl`，原 `callbackUrl` 保留。IdP 同一客户端须并列登记两个 URI，无新增环境密钥。Task 4 负责严格前端 DTO、管理展示与个人面板，实际验证与尚缺门禁见[验收第 8 节](v0.96.0-acceptance.md#8-task-3-后端本人绑定闭环本地证据)。
