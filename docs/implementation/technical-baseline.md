@@ -1096,6 +1096,8 @@ Playwright E2E 默认通过 `web/playwright.config.ts` 启动 Docker Compose 测
 
 CI 的单个 E2E 任务只构建一次应用镜像，通过 `MOEURL_E2E_APP_IMAGE` 复用，并以 `MOEURL_E2E_WORKERS=4` 执行一次 `pnpm test:e2e --workers=4`。本地默认 1 个 worker，可设置 1 至 4。并发时按 Playwright 的 `parallelIndex` 给项目名追加 `-w0` 至 `-w3`，应用与 OIDC 的起始端口分别加同一索引。端口范围不得重叠或越界。各项目独立持有 PostgreSQL 卷和 OIDC 服务，重试时仍使用原并行槽位。使用外部服务时须自行提供对应数量的独立应用和数据库。
 
+同一个 E2E job 先执行 `pnpm test:e2e-routing` 和 `pnpm test:e2e-cleanup`。前者验证真实 controller、浏览器与 API fixture 的四槽位地址和受控 worker 替换，后者验证测试体超时及独立清理失败后的权限恢复。两者使用独立的 `node:test` 入口，普通 Vitest 与前端 coverage 保持各自的运行要求。会修改共享权限的 OIDC 场景通过独立 API 会话和单独 45 秒 teardown 预算恢复权限，并分别清理每项已登记资源。
+
 `web/e2e/initialize.setup.ts` 在一个 setup 用例中用独立浏览器上下文并行初始化各环境。业务 spec 等待初始化完成后按文件并行，受保护访问 spec 仍在文件内显式串行。数据库核验从运行配置按 `parallelIndex` 选择项目，并继续校验容器标签及卷归属。
 
 当 Docker Desktop 不可用，或隔离 Compose 环境因外部镜像仓库不可用而无法拉取、构建或启动时，可先记录原始失败命令和错误，再用干净数据库、当前 Go 实现和当前 `web/dist` 启动本机服务，设置 `MOEURL_E2E_SKIP_DOCKER=1` 和对应的 `MOEURL_E2E_PORT` 执行 `pnpm test:e2e`。该回退不得用于绕过应用构建、迁移或启动错误，只跳过 Playwright 的环境拉起步骤，不跳过任何浏览器断言；执行者必须确保数据库从未初始化状态开始，并在验收记录中写明 Docker 状态、端口、环境变量和完整命令。
