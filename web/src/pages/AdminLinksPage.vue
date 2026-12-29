@@ -48,7 +48,7 @@
         :all-selected="batch.allSelected.value"
         :indeterminate="batch.indeterminate.value"
         :selection-disabled="batch.unavailable.value"
-        :write-disabled="rowWriteBlocked"
+        :write-disabled="rowActionsDisabled"
         :can-update="access.canUpdate.value"
         :can-delete="access.canDelete.value"
         :can-note="access.canRead.value"
@@ -177,8 +177,10 @@ const { pageSize } = initialPageSize
 const listRevision = ref(nextShortLinkListRevision())
 watch([statusFilter, debouncedKeyword, debouncedTag, noteStatusFilter, debouncedNoteQuery, access.identity.scope], () => { page.value = 1; listRevision.value = nextShortLinkListRevision() }, { flush: 'sync' })
 watch([page, pageSize], () => { listRevision.value = nextShortLinkListRevision() }, { flush: 'sync' })
+const listStateRevision = ref(0)
 let readAllowed = access.allows('read')
 const unsubscribeList = queryClient.getQueryCache().subscribe(event => {
+  if (event.query.queryKey[0] === 'admin-short-link') listStateRevision.value += 1
   if (event.query.queryKey[0] !== 'auth' || event.query.queryKey[1] !== 'me') return
   const allowed = access.allows('read')
   if (allowed !== readAllowed) { readAllowed = allowed; page.value = 1; listRevision.value = nextShortLinkListRevision() }
@@ -232,6 +234,14 @@ const batch = useShortLinkBatch({
   blocked: computed(() => privateConfirmationOpen.value || qrLink.value !== null || note.target.value !== null || !query.isSuccess.value || query.isFetching.value || batchTagsRefreshRequired.value || batchTagTargets.value !== null || batchTransferRefreshRequired.value || exportPending.value || keywordInvalid.value || tagInvalid.value || noteQueryInvalid.value || filtersPending.value || statusMutation.isPending.value || deleteMutation.isPending.value || settingsMutation.isPending.value || settingsLink.value !== null || transferTarget.value !== null || batchTransferTargets.value !== null),
 })
 const rowWriteBlocked = computed(() => privateConfirmationOpen.value || noteQueryInvalid.value || noteQueryPending.value || note.target.value !== null || batch.pending.value || batchTagTargets.value !== null || transferTarget.value !== null || batchTransferTargets.value !== null || batch.deleteIds.value !== null)
+/** Mirrors dispatch locks in the menu while retaining a live-cache check at activation. */
+const rowActionsDisabled = computed(() => {
+  void listStateRevision.value
+  const state = queryClient.getQueryState(listQueryKey.value)
+  return rowWriteBlocked.value || statusMutation.isPending.value || deleteMutation.isPending.value || settingsMutation.isPending.value
+    || exportPending.value || filtersPending.value || keywordInvalid.value || tagInvalid.value || !access.canRead.value
+    || state?.status !== 'success' || state.fetchStatus !== 'idle' || state.isInvalidated
+})
 watch([statusFilter, searchKeyword, tagFilter, noteQuery, noteStatusFilter, page, pageSize], note.reset, { flush: 'sync' })
 watch([statusFilter, searchKeyword, tagFilter, noteQuery, noteStatusFilter, page, pageSize], noteClear.reset, { flush: 'sync' })
 watch([statusFilter, searchKeyword, tagFilter, noteQuery, noteStatusFilter, page, pageSize], noteReplace.reset, { flush: 'sync' })
@@ -404,8 +414,7 @@ function beginBatchTransfer() {
 /** Resolves an authorized row from the live cache before dispatching a queued write. */
 function currentWritableLink(id: string, action: 'update' | 'delete') {
   const state = queryClient.getQueryState(listQueryKey.value)
-  if (rowWriteBlocked.value || statusMutation.isPending.value || deleteMutation.isPending.value || settingsMutation.isPending.value
-    || exportPending.value || filtersPending.value || keywordInvalid.value || tagInvalid.value || !access.canRead.value || !access.allows(action)
+  if (rowActionsDisabled.value || !access.allows(action)
     || state?.status !== 'success' || state.fetchStatus !== 'idle' || state.isInvalidated) return
   return queryClient.getQueryData<{ items: ConsoleLinkListItem[] }>(listQueryKey.value)?.items.find(link => link.id === id)
 }

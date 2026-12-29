@@ -131,12 +131,19 @@ for (const width of [1280, 390]) {
       await attachScreenshot(page, info, `supplemental-groups-custom-primary-${width}-${locale}`)
       expect(membershipWrites).toHaveLength(3)
 
-      const builtin = beforeUsers.find(user => user.builtin)
-      if (builtin) {
-        const builtinRow = page.getByTestId('console-user-row').filter({ hasText: builtin.username })
-        await expect(builtinRow.getByRole('button', { name: names.more })).toBeDisabled()
-        await expect(builtinRow).not.toContainText(names.manage)
-      }
+      // The UI shows only the newest 20 users. Project a real builtin record for this read-only guard check.
+      const builtin = await findBuiltinUser(root.request)
+      await page.route(url => url.pathname === '/api/v1/admin/user/list', async route => {
+        const url = new URL(route.request().url())
+        expect(url.searchParams.get('page')).toBe('1')
+        expect(url.searchParams.get('pageSize')).toBe('20')
+        await route.fulfill({ json: { code: 0, message: 'Builtin guard fixture', data: { items: [builtin] }, meta: { page: 1, pageSize: 20, total: 1 } } })
+      }, { times: 1 })
+      await page.reload()
+      const builtinRow = page.getByTestId('console-user-row').filter({ hasText: builtin.username })
+      await expect(builtinRow).toHaveCount(1)
+      await expect(builtinRow.getByRole('button', { name: names.more })).toBeDisabled()
+      await expect(builtinRow).not.toContainText(names.manage)
     } catch (error) {
       scenarioError = error
       try { await attachScreenshot(page, info, `supplemental-groups-failure-${width}-${locale}`) } catch (captureError) { cleanupErrors.push(captureError) }
@@ -174,8 +181,18 @@ async function createUser(request: APIRequestContext, username: string, groupKey
   return (await post<{ user: { id: string; username: string } }>(request, '/admin/user/create', { username, password, nickname: username, groupKey, status: 'active' })).user
 }
 
-async function users(request: APIRequestContext) {
-  return (await get<{ items: SupplementalUser[] }>(request, '/admin/user/list?page=1&pageSize=100')).items
+async function users(request: APIRequestContext, page = 1) {
+  return (await get<{ items: SupplementalUser[] }>(request, `/admin/user/list?page=${page}&pageSize=100`)).items
+}
+
+/** Finds a real builtin account independently of the UI's first-page window. */
+async function findBuiltinUser(request: APIRequestContext): Promise<SupplementalUser> {
+  for (let page = 1; ; page++) {
+    const items = await users(request, page)
+    const builtin = items.find(user => user.builtin)
+    if (builtin) return builtin
+    if (items.length < 100) throw new Error('Builtin account is missing from the authoritative user directory')
+  }
 }
 
 async function post<T = unknown>(request: APIRequestContext, path: string, data: unknown): Promise<T> {

@@ -1617,7 +1617,7 @@ describe('pages', () => {
     expect(screen.queryByText('shortLinkSettings.title')).toBeNull()
   })
 
-  it('scopes own link updating state to the active row', async () => {
+  it('disables own row writes while an update is pending', async () => {
     setQueryResult({
       data: ref({
         items: [
@@ -1643,10 +1643,10 @@ describe('pages', () => {
     expect(within(activeRow).getByRole('menuitem', { name: 'links.actions.disable' }).getAttribute('aria-disabled')).toBe('true')
 
     await fireEvent.click(within(otherRow).getByRole('button', { name: 'links.actions.more' }))
-    expect(within(otherRow).getByRole('menuitem', { name: 'links.actions.disable' }).getAttribute('aria-disabled')).toBe('false')
+    expect(within(otherRow).getByRole('menuitem', { name: 'links.actions.disable' }).getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('scopes own link deleting state to the active row', async () => {
+  it('disables own row writes while a delete is pending', async () => {
     setQueryResult({
       data: ref({
         items: [
@@ -1672,7 +1672,7 @@ describe('pages', () => {
     expect(within(activeRow).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('true')
 
     await fireEvent.click(within(otherRow).getByRole('button', { name: 'links.actions.more' }))
-    expect(within(otherRow).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('false')
+    expect(within(otherRow).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('true')
   })
 
   it('toggles link and user action panels closed on repeated clicks', async () => {
@@ -1988,7 +1988,7 @@ describe('pages', () => {
     expect(screen.queryByText('shortLinkSettings.title')).toBeNull()
   })
 
-  it('scopes admin link deleting state to the active row', async () => {
+  it('disables admin row writes while a delete is pending', async () => {
     setQueryResult({
       data: ref({
         meta: { total: 2 },
@@ -2015,10 +2015,10 @@ describe('pages', () => {
     expect(within(activeRow).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('true')
 
     await fireEvent.click(within(otherRow).getByRole('button', { name: 'links.actions.more' }))
-    expect(within(otherRow).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('false')
+    expect(within(otherRow).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('does not mark admin link rows as deleting for non-delete mutation variables', async () => {
+  it('disables admin delete actions while another write is pending', async () => {
     setQueryResult({
       data: ref({
         meta: { total: 1 },
@@ -2036,7 +2036,7 @@ describe('pages', () => {
     const row = screen.getByTestId('console-link-row')
     await fireEvent.click(within(row).getByRole('button', { name: 'links.actions.more' }))
 
-    expect(within(row).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('false')
+    expect(within(row).getByRole('menuitem', { name: 'links.actions.delete' }).getAttribute('aria-disabled')).toBe('true')
   })
 
   it('queries admin links with filter state', async () => {

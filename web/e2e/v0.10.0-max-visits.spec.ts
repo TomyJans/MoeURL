@@ -42,14 +42,7 @@ async function clickFinalRedirect(page: Page, slug: string, button: string) {
   const response = await responsePromise
   expect(response.status()).toBe(302)
   expect(response.headers().location).toBe(target)
-  // This suite runs in Chromium. Cancel the in-flight destination before starting cleanup navigation.
-  const session = await page.context().newCDPSession(page)
-  try {
-    await session.send('Page.stopLoading')
-  } finally {
-    await session.detach()
-  }
-  await page.goto('about:blank')
+  await page.close()
 }
 
 for (const mode of ['direct', 'intermediate', 'confirmation']) {
@@ -60,46 +53,51 @@ for (const mode of ['direct', 'intermediate', 'confirmation']) {
         ...(mode === 'intermediate' ? { intermediateDelaySeconds: 10 } : {}),
         ...(protectedLink ? { password: { mode: 'set', value: 'quota-password' } } : {}),
       }, async (link) => {
-        if (mode === 'intermediate') {
-          await page.clock.install()
-          await page.clock.pauseAt(new Date(Date.now() + 1_000))
-        }
-        if (mode === 'direct' && !protectedLink) {
-          const opened = await page.request.get(`/${link.slug}`, { maxRedirects: 0 })
-          expect(opened.status()).toBe(302)
-          expect(opened.headers().location).toBe(target)
-        } else {
-          await page.goto(`/${link.slug}`)
-        }
-        if (protectedLink) {
-          await expect(page.getByLabel('访问密码')).toBeVisible()
-          const rejected = await page.request.post(`/go/${link.slug}/unlock`, { data: { password: 'wrong-password' } })
-          expect(await rejected.json()).toMatchObject({ code: 200112 })
-          expect(await readQuota(page, link.id)).toMatchObject({ visitsUsed: 0, visitsRemaining: 1 })
-          await page.getByLabel('访问密码').fill('quota-password')
-          if (mode === 'direct') {
-            await clickFinalRedirect(page, link.slug, '解锁并继续')
-          } else {
-            await page.getByRole('button', { name: '解锁并继续' }).click()
+        const visitor = await page.context().newPage()
+        try {
+          if (mode === 'intermediate') {
+            await visitor.clock.install()
+            await visitor.clock.pauseAt(new Date(Date.now() + 1_000))
           }
+          if (mode === 'direct' && !protectedLink) {
+            const opened = await visitor.request.get(`/${link.slug}`, { maxRedirects: 0 })
+            expect(opened.status()).toBe(302)
+            expect(opened.headers().location).toBe(target)
+          } else {
+            await visitor.goto(`/${link.slug}`)
+          }
+          if (protectedLink) {
+            await expect(visitor.getByLabel('访问密码')).toBeVisible()
+            const rejected = await visitor.request.post(`/go/${link.slug}/unlock`, { data: { password: 'wrong-password' } })
+            expect(await rejected.json()).toMatchObject({ code: 200112 })
+            expect(await readQuota(page, link.id)).toMatchObject({ visitsUsed: 0, visitsRemaining: 1 })
+            await visitor.getByLabel('访问密码').fill('quota-password')
+            if (mode === 'direct') {
+              await clickFinalRedirect(visitor, link.slug, '解锁并继续')
+            } else {
+              await visitor.getByRole('button', { name: '解锁并继续' }).click()
+            }
+          }
+          if (mode !== 'direct') {
+            const continueButton = visitor.getByRole('button', { name: mode === 'confirmation' ? '继续访问' : '立即前往', exact: true })
+            await expect(continueButton).toBeVisible()
+            const preview = await visitor.request.get(`/go/${link.slug}/preview`)
+            const previewPayload = await preview.json()
+            expect(previewPayload.code).toBe(0)
+            for (const key of ['maxVisits', 'visitsUsed', 'visitsRemaining', 'exhausted']) expect(previewPayload.data).not.toHaveProperty(key)
+            expect(await readQuota(page, link.id)).toMatchObject({ visitsUsed: 0, visitsRemaining: 1 })
+            await clickFinalRedirect(visitor, link.slug, mode === 'confirmation' ? '继续访问' : '立即前往')
+          }
+          expect(await readQuota(page, link.id)).toMatchObject({ visitsUsed: 1, visitsRemaining: 0, exhausted: true })
+          await page.goto(`/${link.slug}`)
+          await expect(page.getByRole('heading', { name: '访问次数已用完' })).toBeVisible()
+          await page.setViewportSize({ width: 390, height: 800 })
+          await expectNoHorizontalOverflow(page)
+          const denied = await page.request.get(`/go/${link.slug}/preview`)
+          expect(await denied.json()).toMatchObject({ code: 200115 })
+        } finally {
+          if (!visitor.isClosed()) await visitor.close()
         }
-        if (mode !== 'direct') {
-          const continueButton = page.getByRole('button', { name: mode === 'confirmation' ? '继续访问' : '立即前往', exact: true })
-          await expect(continueButton).toBeVisible()
-          const preview = await page.request.get(`/go/${link.slug}/preview`)
-          const previewPayload = await preview.json()
-          expect(previewPayload.code).toBe(0)
-          for (const key of ['maxVisits', 'visitsUsed', 'visitsRemaining', 'exhausted']) expect(previewPayload.data).not.toHaveProperty(key)
-          expect(await readQuota(page, link.id)).toMatchObject({ visitsUsed: 0, visitsRemaining: 1 })
-          await clickFinalRedirect(page, link.slug, mode === 'confirmation' ? '继续访问' : '立即前往')
-        }
-        expect(await readQuota(page, link.id)).toMatchObject({ visitsUsed: 1, visitsRemaining: 0, exhausted: true })
-        await page.goto(`/${link.slug}`)
-        await expect(page.getByRole('heading', { name: '访问次数已用完' })).toBeVisible()
-        await page.setViewportSize({ width: 390, height: 800 })
-        await expectNoHorizontalOverflow(page)
-        const denied = await page.request.get(`/go/${link.slug}/preview`)
-        expect(await denied.json()).toMatchObject({ code: 200115 })
       })
     })
   }

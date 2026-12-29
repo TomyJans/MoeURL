@@ -26,7 +26,7 @@ const test = base.extend<{ link: ShortLink }>({
   },
 })
 
-test.use({ serviceWorkers: 'block' })
+test.use({ serviceWorkers: 'block', trace: 'retain-on-failure' })
 
 /** Moves a server-provided UTC calendar date without relying on the browser clock. */
 function dateOffset(date: string, days: number): string {
@@ -58,10 +58,17 @@ function nextStatistics(page: Page, endpoint: string, id: string, range: Record<
   })
 }
 
-/** Selects the rendered Vuetify option rather than changing component state directly. */
+/** Selects a rendered option with the keyboard and waits for the committed selection. */
 async function chooseRange(page: Page, label: string) {
-  await page.getByTestId('console-page-analytics').getByLabel('统计日期范围', { exact: true }).locator('..').click()
-  await page.getByRole('option', { name: label, exact: true }).click()
+  const range = page.getByTestId('console-page-analytics').getByRole('combobox', { name: '统计日期范围', exact: true })
+  await expect(range).toHaveAttribute('aria-expanded', 'false')
+  await range.press('Enter')
+  await expect(range).toHaveAttribute('aria-expanded', 'true')
+  const option = page.getByRole('option', { name: label, exact: true })
+  await option.press('Enter')
+  await expect(range).toHaveValue(label)
+  await expect(range).toHaveAttribute('aria-expanded', 'false')
+  await expect(option).toBeHidden()
 }
 
 /** Verifies inclusive dates, zero-filled trends, and consistent dimension totals. */
