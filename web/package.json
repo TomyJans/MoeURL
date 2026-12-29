@@ -21,7 +21,7 @@
     "test:e2e-cleanup": "node --test scripts/e2e-oidc-cleanup.runtime.mjs"
   },
   "dependencies": {
-    "@tanstack/vue-query": "^5.108.9",
+    "@tanstack/vue-query": "^5.108.10",
     "chart.js": "^4.6.4",
     "pinia": "^4.1.1",
     "qrcode": "^1.5.4",
