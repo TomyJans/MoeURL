@@ -2,7 +2,7 @@
 
 ## v0.96.0 设计中的身份绑定
 
-[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。本段仅记录设计决定，尚未改变当前运行实现，证据见[验收](v0.96.0-acceptance.md)。
+[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。Task 1 已增加进程内当前密码证明端口并通过本地完整 auth 测试，尚未接入公开绑定流程，证据见[验收](v0.96.0-acceptance.md)。
 
 ## 前端检查资源边界
 
