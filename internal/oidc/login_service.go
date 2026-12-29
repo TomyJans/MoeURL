@@ -293,7 +293,7 @@ func runtimeProviderFromRow(row sqlc.OidcProvider, secrets *SecretBox, allowInse
 		ClientID: normalized.ClientID, ClientSecret: string(secret), AuthorizationEndpoint: row.AuthorizationEndpoint,
 		TokenEndpoint: row.TokenEndpoint, JWKSURI: row.JwksUri, AllowedEmailDomains: normalized.AllowedEmailDomains,
 		GroupMapping: groupMapping,
-		UpdatedAt: row.UpdatedAt,
+		UpdatedAt:    row.UpdatedAt,
 	}, nil
 }
 
