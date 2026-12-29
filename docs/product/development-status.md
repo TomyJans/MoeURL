@@ -2,7 +2,7 @@
 
 ## 当前实施（2026-12-29，v0.95.0）
 
-[PR #506](https://github.com/TomyJans/MoeURL/pull/506) 已于 2026-12-29 正常 squash 合入主分支，合并提交为 `3220962664dd49631a5de8336407c7e35e380c5b`。批准候选 `38781add` 的目标 CI 与 Codex、CodeRabbit 审查已通过，15 条线程全部关闭。准确合并提交的 [Check Code run 52480493201](https://github.com/TomyJans/MoeURL/actions/runs/52480493201) 也已通过全部 11 个 jobs，完整四 worker E2E 为 558/558，后端业务覆盖率及前端四项覆盖率均为 100%。当前合并、CI 与历史证据的边界见[验收第 8 节](../implementation/v0.95.0-acceptance.md#8-pr-506-合并与目标-ci)。历史 RED 证据和恢复归档缺口仍保留，整版尚未验收，未发布或部署。
+[PR #506](https://github.com/TomyJans/MoeURL/pull/506) 已正常合并，后续 PR #507–510 的验证维护也已集成。当前产品基线为 `1a854b8b586641bdf47ffd9ba1b06036c0472a10`，其 [master push CI](https://github.com/TomyJans/MoeURL/actions/runs/52555135149) 全部 11 项通过，完整 E2E 为一次实际四 worker、558/558。交付恢复包已通过逐成员与离线核验，其中 4 份含运行时凭据的文本仅保存明确标记的脱敏副本。部分临时副本清理被自动审批拒绝，仍按预算保留。历史 RED 与 migration 测试先行证据缺口继续保留，整版尚未验收，未发布或部署。准确候选、恢复边界及清理状态见[验收第 9 节](../implementation/v0.95.0-acceptance.md#9-交付恢复与验证维护收尾)。
 
 以下保留合并前的文档快照。
 

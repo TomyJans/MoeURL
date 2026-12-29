@@ -1,10 +1,14 @@
 # 路线图
 
-## 当前开发（2026-11-29，v0.94.0）
+## 当前交付收尾（2026-12-29，v0.95.0）
+
+[v0.95.0 OIDC 自动组映射](scope-v0.95.0.md)已由 PR #506 合并，后续 PR #507–510 的验证维护已集成。当前 master `1a854b8b` 的 11 项 CI 及一次实际四 worker、558 项完整 E2E 均通过。交付恢复包已通过离线核验，4 份文本采用明确标记的脱敏派生副本。被拒绝的临时副本清理、历史 RED 和 migration 测试先行证据仍按实际缺口保留，整版未验收，未发布部署。见[验收第 9 节](../implementation/v0.95.0-acceptance.md#9-交付恢复与验证维护收尾)。
+
+## v0.94.0 历史实施记录（2026-11-29）
 
 v0.93.0 [自定义组批量成员迁移](scope-v0.93.0.md)已由 PR #424 squash 合并为 `ca25239d377900f2c681006425e1b27ed96196f4`，tree／唯一 parent 与准确 CodeRabbit 无 actionable 结果均已核实；whole-owned ZIP、逐项校验、离线恢复、`git fsck --full` 及专属 worktree／分支清理完成。隔离 PostgreSQL fallback 不代表 Goose CLI、标准 Compose／Dockerfile 或 CI；产品未正式发布，见[验收](../implementation/v0.93.0-acceptance.md)。
 
-当前推进 [v0.94.0 多组补充授权](scope-v0.94.0.md)交付收尾：主组保持唯一，补充自定义组叠加现有权限与域名授权，默认域名继续由主组确定。Task 1–4 实现及记录的本地验证均已完成，PR #431/#432/#433/#436 后端切片与 PR #435 管理 UI 已合并。PR #435 merge `d6c02d41c1b451e98c4f1917655c529b87b335b0`、tree／唯一 parent／GitHub 签名验证已独立核实；CodeRabbit 有效 Minor 已修复，whole-owned 可恢复归档及离线验证完成。目标 CI、标准构建、正式发布与整版最终验收仍未完成，详见[验收](../implementation/v0.94.0-acceptance.md)。
+该阶段推进 [v0.94.0 多组补充授权](scope-v0.94.0.md)交付收尾：主组保持唯一，补充自定义组叠加现有权限与域名授权，默认域名继续由主组确定。Task 1–4 实现及记录的本地验证均已完成，PR #431/#432/#433/#436 后端切片与 PR #435 管理 UI 已合并。PR #435 merge `d6c02d41c1b451e98c4f1917655c529b87b335b0`、tree／唯一 parent／GitHub 签名验证已独立核实。CodeRabbit 有效 Minor 已修复，whole-owned 可恢复归档及离线验证完成。目标 CI、标准构建、正式发布与整版最终验收仍未完成，详见[验收](../implementation/v0.94.0-acceptance.md)。
 
 ## 最近完成（2026-11-25，v0.92.0）
 
@@ -637,7 +641,9 @@ v0.9.0 复用现有 `system_setting`、前端偏好和 OIDC Provider 管理，�
 
 ## 待开发能力
 
-### 当前实施：v0.94.0 多组补充授权
+### 当前交付收尾与历史状态
+
+v0.95.0 当前产品实现和目标 CI 已完成，恢复包已验证，清理与历史证据缺口分别记录。准确状态见本页顶部和[v0.95 验收](../implementation/v0.95.0-acceptance.md#9-交付恢复与验证维护收尾)。以下为 v0.94.0 历史实施状态。
 
 v0.93.0 已将既有单账号批量迁组扩展至自定义主组并合并 PR #424。v0.94.0 的补充自定义组成员关系保持唯一主组，补充组叠加非 protected 权限及显式域名授权。Task 1–4 实现、本地验证、准确 CodeRabbit finding 闭环、正常集成核验和 whole-owned 恢复归档均已完成。PR #431/#432/#433/#436 与 #435 已正常合并；#435 merge SHA 为 `d6c02d41c1b451e98c4f1917655c529b87b335b0`。目标 CI、标准构建、正式发布及整版验收仍待；不得用本地验证或代码合并替代这些状态。范围见[规划范围](scope-v0.94.0.md)、[设计](../superpowers/specs/2026-11-26-v0.94.0-supplemental-user-groups-design.md)、[计划](../superpowers/plans/2026-11-26-v0.94.0-supplemental-user-groups.md)与[验收](../implementation/v0.94.0-acceptance.md)。
 
