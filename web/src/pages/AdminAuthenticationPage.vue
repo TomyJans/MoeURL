@@ -345,7 +345,7 @@ function reloadSelectedProvider() {
 /** Captures a credential-free replacement and asks before discarding any creation draft data. */
 function requestTemplateApply(fields: ProviderTemplateFields) {
   if (!creating.value || mutation.isPending.value) return
-  const hasData = draft.enabled !== true || draft.groupMapping.enabled || draft.groupMapping.mappings.length > 0 || [draft.key, draft.displayName, draft.issuerUrl, draft.clientId, draft.clientSecret, draft.allowedDomains].some(value => value !== '')
+  const hasData = draft.enabled !== true || draft.groupMapping.enabled || draft.groupMapping.claimName !== '' || draft.groupMapping.mappings.length > 0 || [draft.key, draft.displayName, draft.issuerUrl, draft.clientId, draft.clientSecret, draft.allowedDomains].some(value => value !== '')
   if (hasData) {
     templateReturnFocus = document.querySelector<HTMLButtonElement>('.provider-template button:focus')
     pendingTemplate.value = { ...fields }

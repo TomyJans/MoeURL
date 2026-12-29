@@ -123,8 +123,8 @@ github.com/TomyJan/MoeURL/internal/oidc/discovery.go:39.16,41.3
 # encoding/json cannot fail while marshaling either closed value shape.
 github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:305.16,307.3
 github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:309.16,311.3
-github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:394.16,396.3
-github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:398.16,400.3
+github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:397.16,399.3
+github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:401.16,403.3
 
 # net/mail has already accepted and normalized a complete mailbox above, so
 # the separator guard is defensive for parser-contract changes.

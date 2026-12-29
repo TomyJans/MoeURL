@@ -40,6 +40,18 @@ declare
 begin
     if tg_op = 'UPDATE' then
         if new.group_mapping is distinct from old.group_mapping or not new.enabled or new.deleted_at is not null then
+            -- Account mutations resolve permissions while holding this account lock.
+            -- Keep one stable order when a provider affects multiple accounts.
+            perform account.id
+            from app_user account
+            where exists (
+                select 1
+                from external_identity identity
+                join oidc_identity_group_membership membership using (provider_id, subject)
+                where identity.user_id = account.id and membership.provider_id = new.id
+            )
+            order by account.id
+            for update of account;
             delete from oidc_identity_group_membership where provider_id = new.id;
         end if;
         if new.group_mapping is not distinct from old.group_mapping then
@@ -56,7 +68,8 @@ begin
         if target_key is null
             or target_key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
             or target_key = '00000000-0000-0000-0000-000000000000' then
-            raise exception 'invalid OIDC group mapping target';
+            raise exception 'invalid OIDC group mapping target'
+                using errcode = '23514', constraint = 'oidc_provider_group_mapping_target_check';
         end if;
         select id into target_id from user_group
         where key = target_key and not builtin
@@ -66,7 +79,8 @@ begin
                 'short_link:read_all','short_link:update_all','short_link:delete_all']
         for share;
         if not found then
-            raise exception 'invalid OIDC group mapping target';
+            raise exception 'invalid OIDC group mapping target'
+                using errcode = '23514', constraint = 'oidc_provider_group_mapping_target_check';
         end if;
         insert into oidc_provider_group_mapping_target (provider_id, user_group_id) values (new.id, target_id);
     end loop;

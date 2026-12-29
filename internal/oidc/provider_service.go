@@ -318,6 +318,9 @@ func (s *ProviderService) Create(ctx context.Context, actor auth.CurrentUser, in
 	if isUniqueViolation(err) {
 		return ProviderResult{}, ErrProviderKeyExists
 	}
+	if isInvalidGroupMappingTarget(err) {
+		return ProviderResult{}, ErrInvalidInput
+	}
 	if err != nil {
 		return ProviderResult{}, err
 	}
@@ -407,6 +410,9 @@ func (s *ProviderService) Update(ctx context.Context, actor auth.CurrentUser, in
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProviderResult{}, s.classifyConditionalMiss(ctx, id)
+	}
+	if isInvalidGroupMappingTarget(err) {
+		return ProviderResult{}, ErrInvalidInput
 	}
 	if err != nil {
 		return ProviderResult{}, err
@@ -542,6 +548,13 @@ func parseIdentityAndTimestamp(idValue string, timestampValue string) (uuid.UUID
 func isUniqueViolation(err error) bool {
 	var pgError *pgconn.PgError
 	return errors.As(err, &pgError) && pgError.Code == "23505" && pgError.ConstraintName == "oidc_provider_key_key"
+}
+
+// isInvalidGroupMappingTarget identifies the mapping trigger's target-validation
+// failure without reclassifying unrelated database errors as business failures.
+func isInvalidGroupMappingTarget(err error) bool {
+	var pgError *pgconn.PgError
+	return errors.As(err, &pgError) && pgError.Code == "23514" && pgError.ConstraintName == "oidc_provider_group_mapping_target_check"
 }
 
 // uuidToPGUUID converts a UUID to the pgx generated-query representation.

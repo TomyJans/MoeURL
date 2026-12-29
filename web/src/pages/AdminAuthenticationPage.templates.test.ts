@@ -24,6 +24,7 @@ function mountTemplates(options: { providers?: OIDCProvider[]; create?: () => Re
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     requests.push(path)
     if (path === '/api/v1/admin/oidc/provider/list') return response({ providers: options.providers ?? [] })
+    if (path === '/api/v1/admin/user-group/list') return response({ groups: [] })
     if (path === '/api/v1/admin/oidc/provider/create') {
       writes.push(JSON.parse(init!.body as string) as Record<string, unknown>)
       return options.create ? options.create() : response(null, 340100)
@@ -124,6 +125,32 @@ it.each(['secret', 'whitespace', 'disabled'] as const)('confirms replacement of 
   if (kind === 'disabled') await fireEvent.click(screen.getByRole('checkbox', { name: 'Enabled' }))
   await apply('Google')
   expect(await screen.findByRole('dialog')).toBeTruthy()
+})
+
+it('confirms replacement of a disabled mapping draft containing only a claim name', async () => {
+  const view = mountTemplates()
+  await beginCreate()
+  const enabled = screen.getByRole('checkbox', { name: 'Enable automatic supplemental group mapping' })
+  await fireEvent.click(enabled)
+  await fireEvent.update(screen.getByLabelText('Claim name'), 'department')
+  await fireEvent.click(enabled)
+  expect(screen.queryByLabelText('Claim name')).toBeNull()
+
+  await apply('Google')
+  await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep draft' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByLabelText('Provider key')).toHaveProperty('value', '')
+  await fireEvent.click(enabled)
+  expect(screen.getByLabelText('Claim name')).toHaveProperty('value', 'department')
+  await fireEvent.click(enabled)
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Apply template' }))
+  await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace draft' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByLabelText('Provider key')).toHaveProperty('value', 'google')
+  await fireEvent.click(enabled)
+  expect(screen.getByLabelText('Claim name')).toHaveProperty('value', '')
+  expect(view.writes).toEqual([])
 })
 
 it('restores the original blank manual defaults explicitly after using the Google template', async () => {

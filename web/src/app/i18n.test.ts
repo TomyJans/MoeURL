@@ -77,6 +77,13 @@ describe('i18n', () => {
     expect(messages['zh-CN'].oidc.providerListLabel).toBe('OIDC 提供商列表')
     expect(messages.en.oidc.providerListLabel).toBe('OIDC providers')
   })
+  it.each([
+    ['zh-CN', '重新载入最新配置'],
+    ['en', 'Reload latest configuration'],
+  ] as const)('resolves the OIDC conflict recovery action in %s', (locale, label) => {
+    expect(i18n.global.te('oidc.reloadLatest', locale)).toBe(true)
+    expect(i18n.global.t('oidc.reloadLatest', {}, { locale })).toBe(label)
+  })
   it('defines default and fallback locales', () => {
     expect(i18n.global.locale.value).toBe('zh-CN')
     expect(i18n.global.fallbackLocale.value).toBe('en')

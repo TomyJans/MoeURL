@@ -61,7 +61,9 @@ describe('deployment configuration', () => {
     expect(e2e).not.toContain('strategy:')
     expect(e2e).toContain('MOEURL_E2E_WORKERS: "4"')
     expect(e2e).toContain('pnpm test:e2e --workers=4')
-    expect(workflow.match(/pnpm test:e2e\b/g)).toHaveLength(1)
+    expect(workflow.match(/pnpm test:e2e(?=\s|$)/g)).toHaveLength(1)
+    expect(e2e).toContain('pnpm test:e2e-routing')
+    expect(e2e).toContain('pnpm test:e2e-cleanup')
     expect(e2e).toContain('MOEURL_E2E_APP_IMAGE: moeurl-e2e:ci')
   })
 

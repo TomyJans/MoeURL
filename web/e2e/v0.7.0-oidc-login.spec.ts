@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './oidc-group-mapping-fixture'
 import type { Page } from '@playwright/test'
 
 import {
@@ -91,242 +92,156 @@ test('creates and reuses one local identity for repeated OIDC login', async ({ p
   }
 })
 
-test('maps a verified OIDC group claim through the administration UI into current permissions', async ({ page }) => {
+test('maps a verified OIDC group claim through the administration UI into current permissions', async ({ page, mappingResources }) => {
   test.setTimeout(180_000)
   const providerKey = uniqueProviderKey('mapped')
   const displayName = `Mapped SSO ${providerKey}`
   const groupName = `Mapped permission ${providerKey}`
   const suffix = randomBytes(6).toString('hex')
   const desktopViewport = page.viewportSize() ?? { width: 1280, height: 720 }
-  let userPermissions: string[] | undefined
-  let groupKey: string | undefined
-  const createdLinkIDs: string[] = []
-  let providerCreated = false
-  const scenarioErrors: unknown[] = []
+  const { userGroup, linkIDs: createdLinkIDs } = mappingResources
 
-  try {
-    await localLogin(page)
+  await localLogin(page)
 
-    const listedGroupsResponse = await page.request.get('/api/v1/admin/user-group/list')
-    const listedGroupsPayload = await listedGroupsResponse.json() as {
-      code: number
-      data: { groups: Array<{ key: string; permissions: string[]; updatedAt: string }> }
-    }
-    expect(listedGroupsPayload.code).toBe(0)
-    const userGroup = listedGroupsPayload.data.groups.find(({ key }) => key === 'user')
-    if (!userGroup) throw new Error('Built-in user group was not available for the disposable permission fixture')
-    userPermissions = userGroup.permissions
+  const reducedUserPermissionsResponse = await page.request.post('/api/v1/admin/user-group/update-permissions', {
+    data: {
+      groupKey: 'user',
+      permissions: userGroup.permissions.filter(permission => permission !== 'short_link:create'),
+      expectedUpdatedAt: userGroup.updatedAt,
+    },
+  })
+  expect((await reducedUserPermissionsResponse.json() as { code: number }).code).toBe(0)
 
-    const reducedUserPermissionsResponse = await page.request.post('/api/v1/admin/user-group/update-permissions', {
-      data: {
-        groupKey: 'user',
-        permissions: userPermissions.filter(permission => permission !== 'short_link:create'),
-        expectedUpdatedAt: userGroup.updatedAt,
-      },
-    })
-    expect((await reducedUserPermissionsResponse.json() as { code: number }).code).toBe(0)
-
-    const createdGroupResponse = await page.request.post('/api/v1/admin/user-group/create', {
-      data: { name: groupName, description: 'OIDC automatic group mapping browser fixture' },
-    })
-    const createdGroupPayload = await createdGroupResponse.json() as {
-      code: number
-      data: { group: { key: string; updatedAt: string } }
-    }
-    expect(createdGroupPayload.code).toBe(0)
-    groupKey = createdGroupPayload.data.group.key
-
-    const grantedGroupPermissionResponse = await page.request.post('/api/v1/admin/user-group/update-custom-permissions', {
-      data: {
-        groupKey,
-        permissions: ['short_link:create'],
-        expectedUpdatedAt: createdGroupPayload.data.group.updatedAt,
-      },
-    })
-    const grantedGroupPermissionPayload = await grantedGroupPermissionResponse.json() as {
-      code: number
-      data: { group: { updatedAt: string } }
-    }
-    expect(grantedGroupPermissionPayload.code).toBe(0)
-
-    const providerResult = await createProvider(page, {
-      key: providerKey,
-      displayName,
-      clientId: 'moeurl-group-mapped',
-    })
-    expect(providerResult.code).toBe(0)
-    providerCreated = true
-
-    await page.goto('/admin/setting')
-    await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
-    await page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true }).check()
-    await page.getByTestId('oidc-group-mapping-claim').locator('input').fill('groups')
-    await page.getByTestId('oidc-group-mapping-add').click()
-    await page.getByTestId('oidc-group-mapping-external').locator('input').fill('e2e-support')
-    const targetGroup = page.getByTestId('oidc-group-mapping-target').locator('input[role="combobox"]')
-    await expect(targetGroup).toBeEnabled()
-    await targetGroup.press('Enter')
-    await page.getByRole('option', { name: groupName, exact: true }).click()
-    await page.getByTestId('oidc-group-mapping-add').click()
-    await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(2)
-    await page.getByTestId('oidc-group-mapping-remove').last().click()
-    await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(1)
-
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.getByTestId('oidc-group-mapping')).toBeVisible()
-    await expect(page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true })).toBeChecked()
-    await expect(page.getByTestId('oidc-group-mapping-claim').locator('input')).toHaveValue('groups')
-    await expect(page.getByTestId('oidc-group-mapping-external').locator('input')).toHaveValue('e2e-support')
-    await expect(targetGroup).toHaveValue(groupName)
-    await targetGroup.scrollIntoViewIfNeeded()
-    await expect(targetGroup).toBeInViewport()
-    await expectNoHorizontalOverflow(page)
-    await page.setViewportSize(desktopViewport)
-
-    const updateResponsePromise = page.waitForResponse(response =>
-      new URL(response.url()).pathname === '/api/v1/admin/oidc/provider/update' && response.request().method() === 'POST',
-    )
-    await page.getByTestId('admin-authentication-page').getByRole('button', { name: '保存', exact: true }).click()
-    const updateResponse = await updateResponsePromise
-    const updatePayload = await updateResponse.json() as {
-      code: number
-      data: { provider: { groupMapping: { enabled: boolean; claimName: string; mappings: Array<{ externalValue: string; groupKey: string }> } } }
-    }
-    expect(updatePayload.code).toBe(0)
-    expect(updatePayload.data.provider.groupMapping).toEqual({
-      enabled: true,
-      claimName: 'groups',
-      mappings: [{ externalValue: 'e2e-support', groupKey }],
-    })
-    expect(serializedPayloadIncludesSecret(updatePayload, clientSecret)).toBe(false)
-    await page.reload()
-    await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
-    await expect(page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true })).toBeChecked()
-    await expect(page.getByTestId('oidc-group-mapping-claim').locator('input')).toHaveValue('groups')
-    await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(1)
-    await expect(page.getByTestId('oidc-group-mapping-external').locator('input')).toHaveValue('e2e-support')
-    await expect(targetGroup).toHaveValue(groupName)
-    await expectNoHorizontalOverflow(page)
-
-    await logout(page)
-    await page.goto('/login?redirect=/console')
-    await page.getByText(displayName, { exact: true }).click()
-    await expect(page).toHaveURL(/\/console$/)
-
-    const mappedUser = await currentUser(page)
-    expect(mappedUser.group).toBe('user')
-    expect(mappedUser.permissions).toContain('short_link:create')
-
-    const createdLinkResponse = await page.request.post('/api/v1/short-link/create', {
-      data: { targetUrl: `https://example.com/oidc-group-mapping-${suffix}` },
-    })
-    const createdLinkPayload = await createdLinkResponse.json() as {
-      code: number
-      data: { shortLink: { id: string } }
-    }
-    expect(createdLinkPayload.code).toBe(0)
-    createdLinkIDs.push(createdLinkPayload.data.shortLink.id)
-
-    await logout(page)
-    await page.setViewportSize({ width: 390, height: 844 })
-    await loginWithGroupClaim(page, displayName, 'unknown')
-    await expect(page).toHaveURL(/\/console$/)
-
-    const unmappedUser = await currentUser(page)
-    expect(unmappedUser.id).toBe(mappedUser.id)
-    expect(unmappedUser.group).toBe('user')
-    expect(unmappedUser.permissions).not.toContain('short_link:create')
-    const deniedLinkResponse = await page.request.post('/api/v1/short-link/create', {
-      data: { targetUrl: `https://example.com/oidc-group-mapping-revoked-${suffix}` },
-    })
-    const deniedLinkPayload = await deniedLinkResponse.json() as {
-      code: number
-      data?: { shortLink?: { id: string } }
-    }
-    if (deniedLinkPayload.data?.shortLink?.id) createdLinkIDs.push(deniedLinkPayload.data.shortLink.id)
-    expect(deniedLinkResponse.status()).toBe(200)
-    expect(deniedLinkPayload.code).toBe(120001)
-    await expectNoHorizontalOverflow(page)
-
-    await logout(page)
-    await loginWithGroupClaim(page, displayName, 'missing')
-    await expect(page).toHaveURL(/\/login\?oidcError=login_failed$/)
-    await expect(page.getByText('单点登录未完成，请重新尝试。', { exact: true })).toBeVisible()
-    expect((await currentUser(page)).group).toBe('guest')
-    expect((await page.context().cookies()).some(cookie => cookie.name === 'moeurl_session')).toBe(false)
-    await expectNoHorizontalOverflow(page)
-  } catch (error) {
-    scenarioErrors.push(error)
-  } finally {
-    if (providerCreated) {
-      try {
-        await cleanupProviders(page, [providerKey])
-      } catch (error) {
-        scenarioErrors.push(error)
-      }
-    } else {
-      try {
-        await page.request.post('/api/v1/auth/logout', { data: {} })
-        await localLogin(page)
-      } catch (error) {
-        scenarioErrors.push(error)
-      }
-    }
-
-    for (const createdLinkID of createdLinkIDs) {
-      try {
-        const deletedLinkResponse = await page.request.post('/api/v1/admin/short-link/delete', { data: { id: createdLinkID } })
-        expect((await deletedLinkResponse.json() as { code: number }).code).toBe(0)
-      } catch (error) {
-        scenarioErrors.push(error)
-      }
-    }
-
-    if (userPermissions) {
-      try {
-        const refreshedGroupsResponse = await page.request.get('/api/v1/admin/user-group/list')
-        const refreshedGroupsPayload = await refreshedGroupsResponse.json() as {
-          code: number
-          data: { groups: Array<{ key: string; updatedAt: string }> }
-        }
-        expect(refreshedGroupsPayload.code).toBe(0)
-        const currentUserGroup = refreshedGroupsPayload.data.groups.find(({ key }) => key === 'user')
-        if (currentUserGroup) {
-          const restoreResponse = await page.request.post('/api/v1/admin/user-group/update-permissions', {
-            data: { groupKey: 'user', permissions: userPermissions, expectedUpdatedAt: currentUserGroup.updatedAt },
-          })
-          expect((await restoreResponse.json() as { code: number }).code).toBe(0)
-        } else {
-          scenarioErrors.push(new Error('Built-in user group disappeared before permission cleanup'))
-        }
-      } catch (error) {
-        scenarioErrors.push(error)
-      }
-    }
-
-    if (groupKey) {
-      try {
-        const refreshedGroupsResponse = await page.request.get('/api/v1/admin/user-group/list')
-        const refreshedGroupsPayload = await refreshedGroupsResponse.json() as {
-          code: number
-          data: { groups: Array<{ key: string; updatedAt: string }> }
-        }
-        expect(refreshedGroupsPayload.code).toBe(0)
-        const currentGroup = refreshedGroupsPayload.data.groups.find(({ key }) => key === groupKey)
-        if (currentGroup) {
-          const deleteGroupResponse = await page.request.post('/api/v1/admin/user-group/delete', {
-            data: { groupKey, expectedUpdatedAt: currentGroup.updatedAt },
-          })
-          expect((await deleteGroupResponse.json() as { code: number }).code).toBe(0)
-        }
-      } catch (error) {
-        scenarioErrors.push(error)
-      }
-    }
+  const createdGroupResponse = await page.request.post('/api/v1/admin/user-group/create', {
+    data: { name: groupName, description: 'OIDC automatic group mapping browser fixture' },
+  })
+  const createdGroupPayload = await createdGroupResponse.json() as {
+    code: number
+    data: { group: { key: string; updatedAt: string } }
   }
-  if (scenarioErrors.length > 0) {
-    throw new AggregateError(scenarioErrors, 'OIDC group mapping scenario or cleanup failed')
+  expect(createdGroupPayload.code).toBe(0)
+  const groupKey = createdGroupPayload.data.group.key
+  mappingResources.groupKeys.push(groupKey)
+
+  const grantedGroupPermissionResponse = await page.request.post('/api/v1/admin/user-group/update-custom-permissions', {
+    data: {
+      groupKey,
+      permissions: ['short_link:create'],
+      expectedUpdatedAt: createdGroupPayload.data.group.updatedAt,
+    },
+  })
+  const grantedGroupPermissionPayload = await grantedGroupPermissionResponse.json() as {
+    code: number
+    data: { group: { updatedAt: string } }
   }
+  expect(grantedGroupPermissionPayload.code).toBe(0)
+
+  mappingResources.providerKeys.push(providerKey)
+  const providerResult = await createProvider(page, {
+    key: providerKey,
+    displayName,
+    clientId: 'moeurl-group-mapped',
+  })
+  expect(providerResult.code).toBe(0)
+
+  await page.goto('/admin/setting')
+  await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
+  await page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true }).check()
+  await page.getByTestId('oidc-group-mapping-claim').locator('input').fill('groups')
+  await page.getByTestId('oidc-group-mapping-add').click()
+  await page.getByTestId('oidc-group-mapping-external').locator('input').fill('e2e-support')
+  const targetGroup = page.getByTestId('oidc-group-mapping-target').locator('input[role="combobox"]')
+  await expect(targetGroup).toBeEnabled()
+  await targetGroup.press('Enter')
+  await page.getByRole('option', { name: groupName, exact: true }).click()
+  await page.getByTestId('oidc-group-mapping-add').click()
+  await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(2)
+  await page.getByTestId('oidc-group-mapping-remove').last().click()
+  await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(1)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByTestId('oidc-group-mapping')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true })).toBeChecked()
+  await expect(page.getByTestId('oidc-group-mapping-claim').locator('input')).toHaveValue('groups')
+  await expect(page.getByTestId('oidc-group-mapping-external').locator('input')).toHaveValue('e2e-support')
+  await expect(targetGroup).toHaveValue(groupName)
+  await targetGroup.scrollIntoViewIfNeeded()
+  await expect(targetGroup).toBeInViewport()
+  await expectNoHorizontalOverflow(page)
+  await page.setViewportSize(desktopViewport)
+
+  const updateResponsePromise = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/admin/oidc/provider/update' && response.request().method() === 'POST',
+  )
+  await page.getByTestId('admin-authentication-page').getByRole('button', { name: '保存', exact: true }).click()
+  const updateResponse = await updateResponsePromise
+  const updatePayload = await updateResponse.json() as {
+    code: number
+    data: { provider: { groupMapping: { enabled: boolean; claimName: string; mappings: Array<{ externalValue: string; groupKey: string }> } } }
+  }
+  expect(updatePayload.code).toBe(0)
+  expect(updatePayload.data.provider.groupMapping).toEqual({
+    enabled: true,
+    claimName: 'groups',
+    mappings: [{ externalValue: 'e2e-support', groupKey }],
+  })
+  expect(serializedPayloadIncludesSecret(updatePayload, clientSecret)).toBe(false)
+  await page.reload()
+  await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
+  await expect(page.getByRole('checkbox', { name: '启用自动补充组映射', exact: true })).toBeChecked()
+  await expect(page.getByTestId('oidc-group-mapping-claim').locator('input')).toHaveValue('groups')
+  await expect(page.getByTestId('oidc-group-mapping-row')).toHaveCount(1)
+  await expect(page.getByTestId('oidc-group-mapping-external').locator('input')).toHaveValue('e2e-support')
+  await expect(targetGroup).toHaveValue(groupName)
+  await expectNoHorizontalOverflow(page)
+
+  await logout(page)
+  await page.goto('/login?redirect=/console')
+  await page.getByText(displayName, { exact: true }).click()
+  await expect(page).toHaveURL(/\/console$/)
+
+  const mappedUser = await currentUser(page)
+  expect(mappedUser.group).toBe('user')
+  expect(mappedUser.permissions).toContain('short_link:create')
+
+  const createdLinkResponse = await page.request.post('/api/v1/short-link/create', {
+    data: { targetUrl: `https://example.com/oidc-group-mapping-${suffix}` },
+  })
+  const createdLinkPayload = await createdLinkResponse.json() as {
+    code: number
+    data: { shortLink: { id: string } }
+  }
+  expect(createdLinkPayload.code).toBe(0)
+  createdLinkIDs.push(createdLinkPayload.data.shortLink.id)
+
+  await logout(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await loginWithGroupClaim(page, displayName, 'unknown')
+  await expect(page).toHaveURL(/\/console$/)
+
+  const unmappedUser = await currentUser(page)
+  expect(unmappedUser.id).toBe(mappedUser.id)
+  expect(unmappedUser.group).toBe('user')
+  expect(unmappedUser.permissions).not.toContain('short_link:create')
+  const deniedLinkResponse = await page.request.post('/api/v1/short-link/create', {
+    data: { targetUrl: `https://example.com/oidc-group-mapping-revoked-${suffix}` },
+  })
+  const deniedLinkPayload = await deniedLinkResponse.json() as {
+    code: number
+    data?: { shortLink?: { id: string } }
+  }
+  if (deniedLinkPayload.data?.shortLink?.id) createdLinkIDs.push(deniedLinkPayload.data.shortLink.id)
+  expect(deniedLinkResponse.status()).toBe(200)
+  expect(deniedLinkPayload.code).toBe(120001)
+  await expectNoHorizontalOverflow(page)
+
+  await logout(page)
+  await loginWithGroupClaim(page, displayName, 'missing')
+  await expect(page).toHaveURL(/\/login\?oidcError=login_failed$/)
+  await expect(page.getByText('单点登录未完成，请重新尝试。', { exact: true })).toBeVisible()
+  expect((await currentUser(page)).group).toBe('guest')
+  expect((await page.context().cookies()).some(cookie => cookie.name === 'moeurl_session')).toBe(false)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('rejects a verified identity outside the provider domain allowlist', async ({ page }) => {

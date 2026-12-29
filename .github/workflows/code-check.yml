@@ -279,6 +279,14 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
 
+      - name: Verify E2E worker routing and fixture cleanup
+        working-directory: web
+        env:
+          MOEURL_E2E_BROWSER_CHANNEL: chrome
+        run: |
+          pnpm test:e2e-routing
+          pnpm test:e2e-cleanup
+
       - name: Build shared E2E application image
         run: docker build --tag moeurl-e2e:ci --build-arg "MOEURL_BUILD_COMMIT=$GITHUB_SHA" .
 

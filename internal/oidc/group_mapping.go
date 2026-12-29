@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -90,6 +91,9 @@ func extractGroupClaim(raw json.RawMessage, claimName string) ([]string, error) 
 	}
 	var values []string
 	trimmed := bytes.TrimSpace(raw)
+	if !validJSONSurrogatePairs(trimmed) {
+		return nil, ErrLoginFailed
+	}
 	if len(trimmed) > 0 && trimmed[0] == '"' {
 		var value string
 		if err := json.Unmarshal(trimmed, &value); err != nil {
@@ -113,6 +117,46 @@ func extractGroupClaim(raw json.RawMessage, claimName string) ([]string, error) 
 	}
 	slices.Sort(result)
 	return result, nil
+}
+
+// validJSONSurrogatePairs prevents encoding/json from silently replacing malformed
+// UTF-16 escapes while leaving literal replacement characters and escape text intact.
+func validJSONSurrogatePairs(raw []byte) bool {
+	for index := 0; index < len(raw); index++ {
+		if raw[index] != '\\' {
+			continue
+		}
+		index++
+		if index >= len(raw) {
+			return false
+		}
+		if raw[index] != 'u' {
+			continue
+		}
+		if index+4 >= len(raw) {
+			return false
+		}
+		value, err := strconv.ParseUint(string(raw[index+1:index+5]), 16, 16)
+		if err != nil {
+			return false
+		}
+		index += 4
+		if value >= 0xDC00 && value <= 0xDFFF {
+			return false
+		}
+		if value < 0xD800 || value > 0xDBFF {
+			continue
+		}
+		if index+6 >= len(raw) || raw[index+1] != '\\' || raw[index+2] != 'u' {
+			return false
+		}
+		low, err := strconv.ParseUint(string(raw[index+3:index+7]), 16, 16)
+		if err != nil || low < 0xDC00 || low > 0xDFFF {
+			return false
+		}
+		index += 6
+	}
+	return true
 }
 
 func hasControl(value string) bool {

@@ -1212,4 +1212,4 @@ OIDC 运行时配置成对出现：`MOEURL_PUBLIC_BASE_URL` 是无用户信息�
 
 v0.95.0 新增 OIDC Provider 组映射 JSONB 配置及其 SQLC 读写查询。数据库通过 migration 00052 建立自动组关系的来源约束，身份 Resolver 在现有权限并集基础上按 Provider 与外部 subject 同步自动补充组，保留手动成员关系和其他来源关系。
 
-管理接口继续使用 API v1 语义路径和业务错误码，Provider 更新遵循 updated_at 乐观并发。callback 使用已验证 ID Token 顶层 claim，映射关闭时不解析组 claim。真实测试覆盖 PostgreSQL migration、callback、Resolver、Provider API、管理页面保存与移除、窄屏布局及未知或缺失 claim 的拒绝路径。
+管理接口继续使用 API v1 语义路径和业务错误码，Provider 更新遵循 updated_at 乐观并发，并完整替换组映射配置；省略 `groupMapping` 会保存禁用的空配置并清空该 Provider 的自动关系。callback 使用已验证 ID Token 顶层 claim，映射关闭时不解析组 claim。真实测试覆盖 PostgreSQL migration、callback、Resolver、Provider API、管理页面保存与移除、窄屏布局、未知 claim 值允许登录并清空当前身份来源旧授权，以及缺失 claim 等异常输入拒绝登录的路径。

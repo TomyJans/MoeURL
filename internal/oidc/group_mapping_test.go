@@ -17,6 +17,11 @@ func TestExtractGroupClaimAcceptsSingleStringAndStringArray(t *testing.T) {
 	}{
 		{name: "single string", raw: `"staff"`, want: []string{"staff"}},
 		{name: "array sorted and deduplicated", raw: `["support","staff","support"]`, want: []string{"staff", "support"}},
+		{name: "replacement character", raw: `"�"`, want: []string{"�"}},
+		{name: "escaped replacement character", raw: `"\ufffd"`, want: []string{"�"}},
+		{name: "surrogate pair", raw: `"\ud83d\ude00"`, want: []string{"😀"}},
+		{name: "array surrogate pair", raw: `["\uD83D\uDE00","\ufffd"]`, want: []string{"�", "😀"}},
+		{name: "literal escape text", raw: `"\\ud800"`, want: []string{`\ud800`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := extractGroupClaim(json.RawMessage(test.raw), "groups")
@@ -49,6 +54,17 @@ func TestExtractGroupClaimRejectsMissingMalformedAndOversizedClaims(t *testing.T
 		{name: "overlong value", raw: `"` + tooLong + `"`},
 		{name: "too many groups", raw: marshalGroupTestValue(t, tooMany)},
 		{name: "control character", raw: `"staff\u0000admin"`},
+		{name: "unpaired high surrogate", raw: `"\ud800"`},
+		{name: "unpaired low surrogate", raw: `"\udfff"`},
+		{name: "high surrogate followed by character", raw: `"\ud800a"`},
+		{name: "high surrogate followed by non-low escape", raw: `"\ud800\u0041"`},
+		{name: "two high surrogates", raw: `"\ud800\ud800"`},
+		{name: "array unpaired high surrogate", raw: `["staff","\ud800"]`},
+		{name: "array unpaired low surrogate", raw: `["\udc00","staff"]`},
+		{name: "truncated escape", raw: `"\u12`},
+		{name: "invalid Unicode escape", raw: `"\uxxxx"`},
+		{name: "trailing backslash", raw: "\"staff\\"},
+		{name: "invalid second Unicode escape", raw: `"\ud800\uxxxx"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := extractGroupClaim(json.RawMessage(test.raw), "groups"); !errors.Is(err, ErrLoginFailed) {

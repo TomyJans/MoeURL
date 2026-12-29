@@ -104,7 +104,7 @@ func TestProviderServiceRejectsNonCanonicalGroupMappingTarget(t *testing.T) {
 	input := CreateProviderInput{
 		Key: "company", DisplayName: "Company", IssuerURL: "https://id.example.com", ClientID: "moeurl",
 		ClientSecret: "secret", AllowedEmailDomains: []string{"example.com"}, Enabled: true,
-		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: strings.ToUpper(uuid.NewString())}}},
+		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: strings.ToUpper("123e4567-e89b-12d3-a456-426614174000")}}},
 	}
 	store := &providerStoreStub{mappingTargetsValid: true}
 	service := newProviderService(store, permission.NewService(), &discovererStub{metadata: testDiscoveryMetadata()}, testSecretBox(t), "https://links.example.com", false)
