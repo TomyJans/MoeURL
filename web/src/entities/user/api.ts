@@ -34,6 +34,8 @@ export interface UserSummary extends CreatedUser {
   createdAt: string
   updatedAt: string
   supplementalGroups: SupplementalUserGroup[]
+  /** Effective provider-managed memberships are read-only and excluded from manual replacement. */
+  readonly oidcSupplementalGroups?: readonly SupplementalUserGroup[]
 }
 
 export interface SupplementalUserGroup {

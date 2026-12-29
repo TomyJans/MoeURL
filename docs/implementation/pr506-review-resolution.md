@@ -60,3 +60,25 @@ master 包含已合并的 PR #505，以及 Chart.js 4.6.4、vue-i18n 11.6.0、vu
 ## 远程交付边界
 
 本记录作为门禁后文档提交，记录的本地代码候选仍为 `638603ec05d23db72de9a1fab7beea4facdf35db`。文档提交时尚未运行最终 head 的目标 CI，也尚未在 GitHub 完成逐条回复与线程关闭。后续普通 push、9 条线程回执、2 条 Additional comments 裁决和最终准确 head 的全部 checks 结果，统一补充到 PR #506 描述及审查总结。仓库静态记录不预先声明这些结果，也不因远程完成而改写历史证据。PR 合并与发布未获本轮授权，保持未执行。
+
+## f175e412 的目标 CI 与第二轮审查
+
+第一轮最终文档 head 为 `f175e41221f91e4736af14431a62ecc9f4a2b4c3`。[Check Code run 52461339760](https://github.com/TomyJans/MoeURL/actions/runs/52461339760) 中，Test、Backend Coverage、Frontend Coverage、Test Coverage、Backend Security、Build、Typecheck、Lint、Image Security 和 Compose Smoke 全部成功，CodeRabbit check 亦成功。Backend Security 使用 Go 1.26.12 执行完整 race 和 SQLC v1.30.0 生成零漂移，Backend Coverage 使用 Go 1.26.8 得到业务 coverage 100.00%，前端使用 Node.js 26.15.0、pnpm 11.5.0，300 文件、7,438 项及四项 coverage 100%。
+
+E2E 的真实路由与清理步骤成功，但共享镜像构建访问 Alpine v3.25 的 APKINDEX 时出现 TLS 错误，apk 返回 99，完整应用 E2E 未启动。原日志保留在 `pr506-ci-e2e-attempt1.log`。单 job 重跑请求曾因同 workflow 其他 jobs 仍在运行被 GitHub 拒绝，没有实际启动重跑。随后同一 head 的新审查产生代码修复，本轮保留该网络失败归属，由新提交重新运行整轮目标 CI。
+
+原 9 条线程已逐条回复并关闭，其中 8 条修复、1 条路由误报；两条 Additional comments 的裁决回执为[审查总结 6540789929](https://github.com/TomyJans/MoeURL/pull/506#pullrequestreview-6540789929)。[CodeRabbit review 6540851777](https://github.com/TomyJans/MoeURL/pull/506#pullrequestreview-6540851777) 与 [Codex review 6540890323](https://github.com/TomyJans/MoeURL/pull/506#pullrequestreview-6540890323) 均准确覆盖 `f175e412`，分别新增 4 条与 2 条意见。check 成功不等于这些新意见已闭环。
+
+第二轮管理输入修复在原始 JSON 有界读取后先校验 UTF-8 与代理对。真实 RED 证明异常值原先会进入服务层，GREEN 保留合法 U+FFFD、正常代理对与字面转义文本。migration 00052 的 Up 将 `group_mapping` 加入 Provider 审计字段白名单，Down 恢复旧名单。真实 PostgreSQL 回归证明仅映射变化产生一条字段名审计、相同配置没有新日志、映射值不进入审计，并覆盖 Up／Down／Up 与安全回滚。
+
+第二轮定向命令为 `go test ./internal/oidc ./internal/db '-run=TestHandler|TestDecodeProviderInput|TestProviderGroupMappingAudit|TestProviderAuditMutations|TestOIDCGroupMappingMigrationRollbackGuards' -count=1 "-coverprofile=<absolute>/pr506-review2-targeted.cover"`，Go 1.26.12、真实 PostgreSQL 18 下两个包分别 11.827 秒与 11.283 秒通过，`handler.go` 目标 coverage 100.00%，相关 vet 通过。完整包原始 coverage 只因定向选择为 39.5% 与 0.0%，不作为全量 coverage 结论。receipt 为 `pr506-review2-receipt.json`，profile SHA-256 为 `87B6257C4773B5E2E94348777D36D46EB23935D74AFD4F5D7792783C1F90B7D4`。
+
+路由探针新增连续端口冲突与首端口上界处理。在分配阶段遇到 `EADDRINUSE` 或首端口大于 65532 时释放本轮全部监听并重新申请，最多 20 次。其他分配错误与 Playwright 实际测试失败继续向上报告。受控冲突和 65533 候选测试分别先 RED，修复后冲突恢复、上界恢复、非冲突错误、耗尽清理及真实四 worker／替换 worker 共 5/5 通过，ESLint 通过。运行时为 Node.js 26.3.0、pnpm 11.5.0、本机 Chrome，端口 53959 至 53962，替换 worker 4 保留槽位 0。能力表的账号与 OIDC 两行同步为当前组映射已实现，版本验收、CI、合并和发布边界分别保留。
+
+第二轮 Codex 摘要意见通过新增只读 `oidcSupplementalGroups` 处理，按有效 Provider 来源展示自动补充组，既有 `supplementalGroups` 继续只表示手工集合，编辑器与完整集合 CAS 写入合同保持原语义。组目录新增 `oidcMappingReferenceCount`，包括已停用 Provider 和关闭映射的配置引用。删除遇到引用时返回 HTTP 200 与业务码 `300207`，页面说明引用并提供配置入口，确认按钮和处理函数共同阻止删除。SQLC 文件通过 v1.30.0 生成。
+
+Go 1.26.12 在显式 Docker Desktop Linux npipe endpoint、`MOEURL_TEST_REQUIRE_DOCKER=1` 下执行 `go test -p=1 ./internal/user ./internal/usergroup -count=1 "-coverprofile=<absolute>/pr506-sources.cover"`，两个完整包分别 75.030 秒和 37.295 秒通过，原始 coverage 97.8% 与 88.0%，该两包现有业务目标范围的 threshold 100.00%，vet 通过。profile SHA-256 为 `2374C7A92E5474E43C63336DA12A14B3CBE3EC2ABF12FA8AE27208472993D925`。4 条既有排除仅按同一语句块平移，没有新增豁免。SQLC 重新生成后再次对全部生成 Go 文件比较路径与 SHA-256，零漂移。首次 Docker 默认探测曾报 Windows 不支持 rootless，显式使用当前已验证 endpoint 后成功，没有采用数据库 fallback。
+
+Node.js 26.3.0、pnpm 11.5.0 下，用户页、组页、API 与既有成员编辑相关 13 文件、273 项通过。修改的用户页、组页和 user-group API 三文件 statements 493/493、branches 444/444、functions 184/184、lines 389/389，四项 coverage 100%。准确命令与 lcov 见 `pr506-sources-ui-coverage.log` 及同名目录。typecheck、改动文件 ESLint 通过，原 global coverage 阈值保持不变。新增真实浏览器断言加入既有 OIDC mapping 场景，覆盖来源摘要、手工编辑未选中自动组和停用配置的引用阻删。此阶段仅完成 Playwright `--list`、类型与 lint，实际浏览器执行交新准确 head 的标准目标 E2E。
+
+本轮后续修复基于 `f175e412`，仅对新增变更执行相关门禁，前述 `638603ec` 的完整本地结果与 `f175e412` 的 CI 保留各自身份。两名后端 owner 与集成者分别交叉审查 SQL、数据库、前端和合同，未发现阻断项。新增 6 条意见的 GitHub 回复、关闭回执以及后续准确 head 的全部 CI 和新审查结果，继续记录于 PR #506。本文提交时不预先声明新 head 的完整 E2E 或 CI 通过。

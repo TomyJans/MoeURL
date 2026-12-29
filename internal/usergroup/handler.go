@@ -33,6 +33,8 @@ const (
 	CodeUserGroupHasMembers = 300205
 	// CodeProtectedGroup identifies an immutable built-in group.
 	CodeProtectedGroup = 300206
+	// CodeUserGroupOIDCReference identifies configured mappings that prevent group deletion.
+	CodeUserGroupOIDCReference = 300207
 	// CodeInternalServerError identifies infrastructure failures.
 	CodeInternalServerError = 900000
 )

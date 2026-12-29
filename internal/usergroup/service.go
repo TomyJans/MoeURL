@@ -140,6 +140,7 @@ func userGroupFromListRow(row sqlc.ListUserGroupsRow) (UserGroup, error) {
 		return UserGroup{}, err
 	}
 	group.MemberCount = row.MemberCount
+	group.OIDCMappingReferenceCount = row.OidcMappingReferenceCount
 	return group, nil
 }
 

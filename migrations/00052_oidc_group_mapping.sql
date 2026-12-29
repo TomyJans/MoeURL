@@ -106,6 +106,10 @@ create view app_user_effective_supplemental_group as
     where provider.enabled and provider.deleted_at is null
         and provider.group_mapping->'enabled' = 'true'::jsonb;
 
+drop trigger oidc_provider_audit on oidc_provider;
+create trigger oidc_provider_audit after insert or update or delete on oidc_provider
+    for each row execute function record_business_audit('oidc_provider','key,display_name,issuer_url,client_id,client_secret_ciphertext,authorization_endpoint,token_endpoint,jwks_uri,allowed_email_domains,enabled,deleted_at,group_mapping');
+
 -- +goose Down
 lock table oidc_provider in access exclusive mode;
 lock table oidc_identity_group_membership in access exclusive mode;
@@ -129,4 +133,7 @@ drop function sync_oidc_provider_group_mapping();
 drop function prepare_oidc_provider_group_mapping();
 drop table oidc_identity_group_membership;
 drop table oidc_provider_group_mapping_target;
+drop trigger oidc_provider_audit on oidc_provider;
+create trigger oidc_provider_audit after insert or update or delete on oidc_provider
+    for each row execute function record_business_audit('oidc_provider','key,display_name,issuer_url,client_id,client_secret_ciphertext,authorization_endpoint,token_endpoint,jwks_uri,allowed_email_domains,enabled,deleted_at');
 alter table oidc_provider drop constraint oidc_provider_group_mapping_object_check, drop column group_mapping;

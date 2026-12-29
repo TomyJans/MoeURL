@@ -15,6 +15,17 @@ func TestOIDCGroupMappingMigrationRollbackGuards(t *testing.T) {
 	require.NoError(t, goose.UpTo(database, dir, 51))
 	insertUserGroups(t, ctx, database)
 	require.NoError(t, goose.UpTo(database, dir, 52))
+	assertAuditTrigger := func(hasMapping bool) {
+		t.Helper()
+		var definition string
+		require.NoError(t, database.QueryRowContext(ctx, `select pg_get_triggerdef(oid) from pg_trigger where tgname='oidc_provider_audit' and tgrelid='oidc_provider'::regclass`).Scan(&definition))
+		if hasMapping {
+			require.Contains(t, definition, ",group_mapping'")
+		} else {
+			require.NotContains(t, definition, "group_mapping")
+		}
+	}
+	assertAuditTrigger(true)
 
 	const defaultMapping = `{"enabled":false,"claimName":"","mappings":[]}`
 	const defaultProviderID = "00000000-0000-4000-8000-000000000950"
@@ -30,6 +41,7 @@ func TestOIDCGroupMappingMigrationRollbackGuards(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx, `select group_mapping::text from oidc_provider where id=$1`, defaultProviderID).Scan(&storedMapping))
 	require.JSONEq(t, defaultMapping, storedMapping)
 	require.NoError(t, goose.DownTo(database, dir, 51), "an unused group-mapping migration must be rollback-safe")
+	assertAuditTrigger(false)
 	var mappingColumnExists bool
 	require.NoError(t, database.QueryRowContext(ctx, `
 		select exists (
@@ -39,6 +51,7 @@ func TestOIDCGroupMappingMigrationRollbackGuards(t *testing.T) {
 	`).Scan(&mappingColumnExists))
 	require.False(t, mappingColumnExists)
 	require.NoError(t, goose.UpTo(database, dir, 52), "the empty rollback must be repeatable")
+	assertAuditTrigger(true)
 
 	const providerID = "00000000-0000-4000-8000-000000000951"
 	const groupID = "00000000-0000-4000-8000-000000000952"
@@ -93,4 +106,5 @@ func TestOIDCGroupMappingMigrationRollbackGuards(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, goose.DownTo(database, dir, 51), "clearing derived state and restoring the default configuration must allow rollback")
 	require.NoError(t, goose.UpTo(database, dir, 52), "the migration must remain retryable after a successful rollback")
+	assertAuditTrigger(true)
 }

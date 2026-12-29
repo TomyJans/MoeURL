@@ -773,3 +773,5 @@ SQLite 对个人部署友好，但 MoeURL 后续会涉及访问事件、统计�
 OIDC Provider 的组映射配置保存在 oidc_provider.group_mapping JSONB 中。配置只允许规范化后的自定义用户组 UUID，禁止内置组、空值、重复外部值和不受限制的字符串。callback 仅在 Provider 启用映射时解析已验证 ID Token 的顶层 claim，接受单个非空字符串或字符串数组，并在同一身份事务内按 Provider／subject 来源删除和重建自动补充组关系。
 
 身份 Resolver 在读取最终权限时合并手动成员关系与自动映射关系，自动关系按来源隔离，重复登录会以当前 claim 快照同步。Provider 管理 API 使用现有 updated_at 乐观并发，保存、移除和冲突均由真实 API 与中英文 Vuetify 管理界面表达。
+
+管理用户列表按手工与 OIDC 两类来源展示。原 `supplementalGroups` 及其完整集合替换语义保持不变，`oidcSupplementalGroups` 仅提供有效来源的去重组摘要，不包含外部身份或声明。配置引用另由 `oidcMappingReferenceCount` 表达，包含停用来源，避免将有效成员数误作可删除依据。现有组锁和 CAS 后拒绝仍被配置引用的空组删除，以业务码 `300207` 供页面解释并刷新目录，最终 SQL 条件和 FK 继续保护并发写入。

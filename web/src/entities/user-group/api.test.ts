@@ -61,6 +61,18 @@ describe('user group api', () => {
     await expect(listUserGroups()).resolves.toEqual(data)
   })
 
+  it('accepts an explicit OIDC mapping reference count independently of members', async () => {
+    const data = { ...responseData, groups: responseData.groups.map(group => ({ ...group, oidcMappingReferenceCount: 2 })) }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 0, message: 'OK', data, meta: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await expect(listUserGroups()).resolves.toEqual(data)
+  })
+
+  it.each([-1, 1.5, '2', null])('rejects invalid OIDC mapping reference count %s', async (count) => {
+    const data = { ...responseData, groups: responseData.groups.map(group => ({ ...group, oidcMappingReferenceCount: count })) }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 0, message: 'OK', data, meta: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await expect(listUserGroups()).rejects.toEqual(expect.objectContaining({ code: INVALID_REQUEST_CODE }))
+  })
+
   it('accepts opaque custom keys while requiring the complete builtin catalog', async () => {
     const data = {
       ...responseData,

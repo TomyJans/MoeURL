@@ -6,8 +6,53 @@ import (
 
 	"github.com/TomyJan/MoeURL/internal/permission"
 	"github.com/TomyJan/MoeURL/internal/testdb"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+// TestProviderGroupMappingAudit records one field-only audit for a mapping-only
+// change and no additional record when the same configuration is saved again.
+func TestProviderGroupMappingAudit(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	ctx := t.Context()
+	actor := adminActor()
+	service := NewProviderService(pool, permission.NewService(), &discovererStub{metadata: testDiscoveryMetadata()}, testSecretBox(t), "https://links.example.com", false)
+	created, err := service.Create(ctx, actor, CreateProviderInput{
+		Key: "mapping-audit", DisplayName: "Mapping audit", IssuerURL: "https://id.example.com", ClientID: "moeurl", ClientSecret: "private-secret",
+		AllowedEmailDomains: []string{"example.com"}, Enabled: true,
+	})
+	require.NoError(t, err)
+	targetID := uuid.New()
+	_, err = pool.Exec(ctx, `insert into user_group (id,key,name,permissions,builtin,created_at,updated_at) values($1,$2,'Mapping target','[]'::jsonb,false,now(),now())`, targetID, targetID.String())
+	require.NoError(t, err)
+	update := UpdateProviderInput{
+		ID: created.Provider.ID, ExpectedUpdatedAt: created.Provider.UpdatedAt, DisplayName: created.Provider.DisplayName,
+		IssuerURL: created.Provider.IssuerURL, ClientID: created.Provider.ClientID, ClientSecret: SecretChange{Mode: SecretPreserve},
+		AllowedEmailDomains: created.Provider.AllowedEmailDomains, Enabled: true,
+		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "private-claim-name", Mappings: []GroupMappingRule{{ExternalValue: "private-external-group", GroupKey: targetID.String()}}},
+	}
+	updated, err := service.Update(ctx, actor, update)
+	require.NoError(t, err)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `select count(*) from audit_log where resource_type='oidc_provider' and resource_id=$1`, created.Provider.ID).Scan(&count))
+	require.Equal(t, 2, count, "mapping-only save must append exactly one audit record")
+	var actualActor, action string
+	var fields []string
+	require.NoError(t, pool.QueryRow(ctx, `select actor_id::text,action,changed_fields from audit_log where resource_type='oidc_provider' and resource_id=$1 order by id desc limit 1`, created.Provider.ID).Scan(&actualActor, &action, &fields))
+	require.Equal(t, actor.ID, actualActor)
+	require.Equal(t, "update", action)
+	require.Equal(t, []string{"group_mapping"}, fields)
+	update.ExpectedUpdatedAt = updated.Provider.UpdatedAt
+	_, err = service.Update(ctx, actor, update)
+	require.NoError(t, err)
+	require.NoError(t, pool.QueryRow(ctx, `select count(*) from audit_log where resource_type='oidc_provider' and resource_id=$1`, created.Provider.ID).Scan(&count))
+	require.Equal(t, 2, count, "saving an unchanged mapping must not append an audit record")
+	var logs []byte
+	require.NoError(t, pool.QueryRow(ctx, `select jsonb_agg(audit_log) from audit_log`).Scan(&logs))
+	for _, privateValue := range []string{"private-secret", "private-claim-name", "private-external-group", targetID.String()} {
+		require.NotContains(t, string(logs), privateValue)
+	}
+}
 
 // TestProviderAuditMutations verifies production store wiring and atomic rollback for all provider actions.
 func TestProviderAuditMutations(t *testing.T) {
@@ -28,7 +73,7 @@ func TestProviderAuditMutations(t *testing.T) {
 		require.Equal(t, action, actualAction)
 		require.ElementsMatch(t, fields, actualFields)
 	}
-	expectedCreateFields := []string{"key", "display_name", "issuer_url", "client_id", "client_secret_ciphertext", "authorization_endpoint", "token_endpoint", "jwks_uri", "allowed_email_domains", "enabled", "deleted_at"}
+	expectedCreateFields := []string{"key", "display_name", "issuer_url", "client_id", "client_secret_ciphertext", "authorization_endpoint", "token_endpoint", "jwks_uri", "allowed_email_domains", "enabled", "deleted_at", "group_mapping"}
 	assertLast("create", expectedCreateFields)
 	update := UpdateProviderInput{ID: created.Provider.ID, ExpectedUpdatedAt: created.Provider.UpdatedAt, DisplayName: input.DisplayName, IssuerURL: input.IssuerURL, ClientID: input.ClientID, ClientSecret: SecretChange{Mode: SecretPreserve}, AllowedEmailDomains: input.AllowedEmailDomains, Enabled: false}
 	updated, err := service.Update(ctx, actor, update)

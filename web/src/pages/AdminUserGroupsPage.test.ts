@@ -41,6 +41,37 @@ it('shows initial loading and then the actual catalog', async () => {
   pending.resolve(response(view.catalog()))
   await screen.findByRole('tab', { name: 'user' })
 })
+it('explains configured OIDC references and prevents deleting an otherwise empty group', async () => {
+  const custom = { key: 'mapped-group', name: 'Mapped team', description: '', builtin: false, editable: true, memberCount: 0, oidcMappingReferenceCount: 2, permissions: [], updatedAt: version }
+  view = mountGroupDefault(AdminUserGroupsPage, { customGroups: [custom] })
+  await fireEvent.click(await screen.findByRole('tab', { name: 'Mapped team' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'userGroups.deleteCustom' }))
+  expect(await screen.findByText('userGroups.deleteOIDCReferencesBlocked')).toBeTruthy()
+  const confirm = screen.getByRole('button', { name: 'userGroups.confirmDelete' })
+  expect(confirm).toHaveProperty('disabled', true)
+  confirm.removeAttribute('disabled')
+  await fireEvent.click(confirm)
+  expect(view.writes.filter(({ path }) => path.endsWith('/delete'))).toHaveLength(0)
+})
+it('explains a newly added OIDC reference rejected by the server and reads back the group', async () => {
+  const custom = { key: 'mapped-group', name: 'Mapped team', description: '', builtin: false, editable: true, memberCount: 0, oidcMappingReferenceCount: 0, permissions: [], updatedAt: version }
+  view = mountGroupDefault(AdminUserGroupsPage, { customGroups: [custom], overrides: {
+    '/api/v1/admin/user-group/delete': async () => {
+      const group = view.groups.find(({ key }) => key === custom.key)!
+      group.oidcMappingReferenceCount = 1
+      return response(null, 300207)
+    },
+  } })
+  await fireEvent.click(await screen.findByRole('tab', { name: 'Mapped team' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'userGroups.deleteCustom' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'userGroups.confirmDelete' }))
+  await screen.findAllByText('userGroups.deleteOIDCReferenceConflict')
+  await screen.findByTestId('group-oidc-references')
+  expect(screen.queryByText('userGroups.managementFailed')).toBeNull()
+  expect(screen.getByRole('button', { name: 'userGroups.confirmDelete' })).toHaveProperty('disabled', true)
+  expect(screen.getAllByRole('link', { name: 'userGroups.manageOIDCReferences' }).every(link => link.getAttribute('href') === '/admin/setting')).toBe(true)
+  expect(view.writes.filter(({ path }) => path.endsWith('/delete'))).toHaveLength(1)
+})
 it('retries a failed initial catalog read without writing', async () => {
   view = mountGroupDefault(AdminUserGroupsPage, { overrides: { '/api/v1/admin/user-group/list': async () => { throw new Error('offline') } } })
   await screen.findByText('userGroups.loadFailed')

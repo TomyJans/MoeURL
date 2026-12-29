@@ -89,6 +89,11 @@
                     </template>
                     <span v-else class="console-page__muted">{{ t('adminUsers.noSupplementalGroups') }}</span>
                   </div>
+                  <div v-if="item.oidcSupplementalGroups?.length" class="user-table__group-set" data-testid="console-user-oidc-groups">
+                    <strong>{{ t('adminUsers.oidcSupplementalGroups') }}</strong>
+                    <v-chip v-for="group in item.oidcSupplementalGroups" :key="group.key" size="small" variant="tonal">{{ group.name }}</v-chip>
+                    <span class="console-page__muted">{{ t('adminUsers.oidcSupplementalGroupsManaged') }}</span>
+                  </div>
                 </div>
               </td>
               <td><v-chip size="small" variant="tonal" :color="item.status === 'active' ? 'success' : undefined">{{ t(`adminUsers.status.${item.status}`) }}</v-chip></td>

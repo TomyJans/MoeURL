@@ -215,6 +215,18 @@ test('maps a verified OIDC group claim through the administration UI into curren
   createdLinkIDs.push(createdLinkPayload.data.shortLink.id)
 
   await logout(page)
+  await localLogin(page)
+  await page.goto('/admin/user')
+  const mappedAccountRow = page.getByRole('row').filter({ hasText: mappedUser.username })
+  const automaticGroups = mappedAccountRow.getByTestId('console-user-oidc-groups')
+  await expect(automaticGroups).toContainText(groupName)
+  await expect(automaticGroups).toContainText('由登录提供商管理')
+  await mappedAccountRow.getByRole('button', { name: '更多操作', exact: true }).click()
+  await page.getByRole('button', { name: '管理补充组', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('checkbox', { name: groupName, exact: true })).not.toBeChecked()
+  await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+
+  await logout(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await loginWithGroupClaim(page, displayName, 'unknown')
   await expect(page).toHaveURL(/\/console$/)
@@ -241,6 +253,23 @@ test('maps a verified OIDC group claim through the administration UI into curren
   await expect(page.getByText('单点登录未完成，请重新尝试。', { exact: true })).toBeVisible()
   expect((await currentUser(page)).group).toBe('guest')
   expect((await page.context().cookies()).some(cookie => cookie.name === 'moeurl_session')).toBe(false)
+  await expectNoHorizontalOverflow(page)
+
+  await localLogin(page)
+  await page.goto('/admin/setting')
+  await page.getByRole('button', { name: new RegExp(`^${displayName}`) }).click()
+  await page.getByRole('checkbox', { name: '启用', exact: true }).uncheck()
+  const disableResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/admin/oidc/provider/update' && response.request().method() === 'POST',
+  )
+  await page.getByTestId('admin-authentication-page').getByRole('button', { name: '保存', exact: true }).click()
+  expect((await (await disableResponse).json() as { code: number }).code).toBe(0)
+  await page.goto('/admin/user/group')
+  await page.getByRole('tab', { name: groupName, exact: true }).click()
+  await expect(page.getByTestId('group-oidc-references')).toContainText('1 条 OIDC 映射配置')
+  await page.getByRole('button', { name: '删除组', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('请先移除 1 条 OIDC 映射引用')
+  await expect(page.getByRole('dialog').getByRole('button', { name: '确认删除', exact: true })).toBeDisabled()
   await expectNoHorizontalOverflow(page)
 })
 
