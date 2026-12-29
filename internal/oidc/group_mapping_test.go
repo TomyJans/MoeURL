@@ -78,18 +78,20 @@ func TestGroupMappingRuleLimitsAndUniqueness(t *testing.T) {
 	}
 }
 
-func TestGroupMappingTargetRequiresCanonicalCustomGroup(t *testing.T) {
+// TestGroupMappingNormalizationRejectsInvalidTargets protects the persisted
+// configuration boundary used before login membership synchronization.
+func TestGroupMappingNormalizationRejectsInvalidTargets(t *testing.T) {
 	const key = "123e4567-e89b-12d3-a456-426614174000"
-	if err := validateMappingTarget(key, false); err != nil {
-		t.Fatalf("valid custom group rejected: %v", err)
-	}
-	if err := validateMappingTarget(key, true); err == nil {
-		t.Fatal("accepted builtin group")
-	}
-	for _, invalid := range []string{"", "admin", "00000000-0000-0000-0000-000000000000", strings.ToUpper(key)} {
-		if err := validateMappingTarget(invalid, false); err == nil {
-			t.Fatalf("accepted invalid custom group key %q", invalid)
-		}
+	for _, target := range []string{
+		"", "guest", "user", "admin", "00000000-0000-0000-0000-000000000000",
+		strings.ToUpper(key), " " + key, key + " ", strings.ReplaceAll(key, "-", ""),
+	} {
+		t.Run(target, func(t *testing.T) {
+			_, err := normalizeGroupMapping(GroupMappingConfig{Enabled: true, ClaimName: "groups", Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: target}}})
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("target %q error = %v, want ErrInvalidInput", target, err)
+			}
+		})
 	}
 }
 

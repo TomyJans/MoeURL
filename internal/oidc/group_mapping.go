@@ -3,7 +3,6 @@ package oidc
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"unicode"
@@ -126,15 +125,4 @@ func mappingByExternalValue(config GroupMappingConfig) map[string]string {
 		result[mapping.ExternalValue] = mapping.GroupKey
 	}
 	return result
-}
-
-func validateMappingTarget(groupKey string, builtin bool) error {
-	if builtin || groupKey == "" {
-		return errors.New("OIDC group mapping target must be a custom group")
-	}
-	id, err := uuid.Parse(groupKey)
-	if err != nil || id == uuid.Nil || id.String() != groupKey {
-		return errors.New("OIDC group mapping target is invalid")
-	}
-	return nil
 }

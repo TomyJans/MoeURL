@@ -76,7 +76,9 @@ func TestDatabaseIdentityResolverReplacesOnlyCurrentOIDCGroupSource(t *testing.T
 		Mappings: []GroupMappingRule{{ExternalValue: "staff", GroupKey: staffKey.String()}, {ExternalValue: "support", GroupKey: supportKey.String()}},
 	}
 	encodedMapping, err := json.Marshal(provider.GroupMapping)
-	if err != nil { t.Fatalf("marshal mapping: %v", err) }
+	if err != nil {
+		t.Fatalf("marshal mapping: %v", err)
+	}
 	if err := pool.QueryRow(t.Context(), `update oidc_provider set group_mapping = $2 where id = $1 returning updated_at`, provider.ID, encodedMapping).Scan(&provider.UpdatedAt); err != nil {
 		t.Fatalf("persist mapping snapshot: %v", err)
 	}
@@ -473,15 +475,8 @@ func TestExternalNicknameUsesSafeFallbacksAndRuneBounds(t *testing.T) {
 	}
 }
 
-// TestCurrentUserFromIdentityRowRejectsInvalidPermissions verifies corrupt authorization JSON fails closed.
-func TestCurrentUserFromIdentityRowRejectsInvalidPermissions(t *testing.T) {
-	_, err := currentUserFromIdentityRow(sqlc.GetExternalIdentityUserRow{
-		UserID: "user-id", Username: "user", Nickname: "User", GroupKey: "user",
-		Permissions: []byte(`{}`),
-	})
-	if err == nil {
-		t.Fatal("invalid permissions were accepted")
-	}
+// TestIdentityResolverRejectsNilPool verifies unavailable storage fails closed.
+func TestIdentityResolverRejectsNilPool(t *testing.T) {
 	if _, err := NewDatabaseIdentityResolver(nil).ResolveOrCreate(t.Context(), RuntimeProvider{ID: pgtype.UUID{Valid: true}}, IdentityClaims{Subject: "subject"}); !errors.Is(err, ErrIdentityNotAllowed) {
 		t.Fatalf("nil pool error = %v", err)
 	}

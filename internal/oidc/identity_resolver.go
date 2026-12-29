@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base32"
-	"encoding/json"
 	"errors"
 	"net/mail"
 	"reflect"
@@ -143,9 +142,6 @@ func syncOIDCGroupMemberships(ctx context.Context, queries *sqlc.Queries, provid
 		if _, ok := seen[groupKey]; ok {
 			continue
 		}
-		if err := validateMappingTarget(groupKey, false); err != nil {
-			return ErrLoginFailed
-		}
 		rows, err := queries.CreateOIDCIdentityGroupMembership(ctx, sqlc.CreateOIDCIdentityGroupMembershipParams{
 			ProviderID: provider.ID,
 			Subject:    claims.Subject,
@@ -164,18 +160,6 @@ func syncOIDCGroupMemberships(ctx context.Context, queries *sqlc.Queries, provid
 
 func sameProviderVersion(current, snapshot pgtype.Timestamptz) bool {
 	return current.Valid && snapshot.Valid && current.Time.Equal(snapshot.Time)
-}
-
-// currentUserFromIdentityRow converts a joined identity row into the existing session model.
-func currentUserFromIdentityRow(row sqlc.GetExternalIdentityUserRow) (auth.CurrentUser, error) {
-	var permissions []string
-	if err := json.Unmarshal(row.Permissions, &permissions); err != nil {
-		return auth.CurrentUser{}, err
-	}
-	return auth.CurrentUser{
-		ID: row.UserID, Username: row.Username, Nickname: row.Nickname,
-		GroupKey: row.GroupKey, Permissions: permissions,
-	}, nil
 }
 
 // firstLoginAllowed requires a verified mailbox in the provider's exact domain allowlist.
