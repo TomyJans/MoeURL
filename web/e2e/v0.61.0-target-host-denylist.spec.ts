@@ -45,7 +45,7 @@ const test = base.extend<{ scenario: Scenario }>({
     if (failures.length) throw new AggregateError(failures, 'Target policy scenario or exact fixture restoration failed')
   }, { timeout: 90_000 }],
 })
-test.use({ serviceWorkers: 'block', actionTimeout: 10_000 })
+test.use({ serviceWorkers: 'block', actionTimeout: 10_000, trace: 'retain-on-failure' })
 
 for (const language of ['en', 'zh-CN'] as const) for (const width of [1280, 390]) {
   test('v0.61.0 ' + language + ' ' + width + 'px exact policy, seven writes and historical access', async ({ scenario, browser }, info) => {

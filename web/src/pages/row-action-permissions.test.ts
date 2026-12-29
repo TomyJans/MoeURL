@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { messages } from '@/app/i18n'
 import { componentStubs } from '@/test/component-stubs'
+import { createDeferred } from '@/test/deferred'
 import type { AdminShortLink } from '@/entities/short-link/model'
 import ConsoleLinkList from './ConsoleLinkList.vue'
 import MyLinksPage from './MyLinksPage.vue'
@@ -28,7 +29,7 @@ async function page(admin: boolean, actions: string[], protectedLink = false) {
   } })
   grants(actions)
   const writes: { path: string; body: unknown }[] = []
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetcher = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     if (init?.method === 'POST') writes.push({ path: url.pathname, body: JSON.parse(String(init.body)) })
     const item = { ...row, passwordEnabled: protectedLink }
@@ -39,6 +40,7 @@ async function page(admin: boolean, actions: string[], protectedLink = false) {
         : url.pathname.endsWith('/short-link/update') ? { shortLink: { ...(admin ? row : own), status: 'disabled' } } : { items: [] }
     return new Response(JSON.stringify({ code: 0, message: 'OK', data, meta: { total: 1 } }))
   })
+  vi.stubGlobal('fetch', fetcher)
   const instances: ComponentInternalInstance[] = []
   const view = render(admin ? AdminLinksPage : MyLinksPage, { global: {
     mixins: [{ mounted() { const instance = getCurrentInstance(); if (instance) instances.push(instance) } }],
@@ -49,12 +51,63 @@ async function page(admin: boolean, actions: string[], protectedLink = false) {
   await waitFor(() => expect(client.isFetching()).toBe(0))
   const list = instances.find(instance => instance.type === ConsoleLinkList)!
   const collection = client.getQueryCache().getAll().find(query => query.queryKey[0] === (admin ? 'admin-short-link' : 'short-link') && query.queryKey.length > 5)!
-  return { ...view, list, instances, collection, client, grants, writes }
+  return { ...view, list, instances, collection, client, grants, writes, fetcher }
 }
 
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); vi.unstubAllGlobals() })
 
 describe('single row write authority', () => {
+  // Keeping row writes enabled during a real pending read promises actions the live guard rejects.
+  it.each([false, true])('disables row writes during a held list refresh and restores authorized actions after recovery, admin=%s', async admin => {
+    const view = await page(admin, ['update', 'delete'])
+    const refresh = createDeferred<Response>()
+    view.fetcher.mockReturnValueOnce(refresh.promise)
+    const pending = view.client.refetchQueries({ queryKey: view.collection.queryKey, exact: true })
+    const { owner, ...own } = row; void owner
+    try {
+      await waitFor(() => expect(view.collection.state.fetchStatus).toBe('fetching'))
+      for (const name of ['Access settings', 'Disable', 'Delete']) {
+        await fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+        const item = screen.getByRole('menuitem', { name })
+        await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'))
+        await fireEvent.click(item)
+        expect(view.writes).toEqual([])
+        expect(screen.queryByRole('dialog')).toBeNull()
+      }
+    } finally {
+      refresh.resolve(new Response(JSON.stringify({ code: 0, message: 'OK', data: { items: [admin ? row : own] }, meta: { total: 1 } })))
+      await pending
+    }
+    await waitFor(() => expect(view.collection.state.fetchStatus).toBe('idle'))
+    await fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    for (const name of ['Access settings', 'Disable', 'Delete']) {
+      await waitFor(() => expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('false'))
+    }
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Disable' }))
+    await waitFor(() => expect(view.writes).toEqual([{ path: '/api/v1' + (admin ? '/admin' : '') + '/short-link/update', body: { id: 'first', status: 'disabled' } }]))
+  })
+
+  // Invalidation can retire a displayed collection without starting another HTTP read.
+  it.each([false, true])('disables rendered row writes on invalidation without a refetch and recovers from fresh data, admin=%s', async admin => {
+    const view = await page(admin, ['update', 'delete'])
+    await fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const data = view.collection.state.data
+    await view.client.invalidateQueries({ queryKey: view.collection.queryKey, exact: true, refetchType: 'none' })
+    expect(view.collection.state.fetchStatus).toBe('idle')
+    expect(view.collection.state.isInvalidated).toBe(true)
+    for (const name of ['Access settings', 'Disable', 'Delete']) {
+      await waitFor(() => expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true'))
+    }
+    expect(view.writes).toEqual([])
+    view.client.setQueryData(view.collection.queryKey, data)
+    for (const name of ['Access settings', 'Disable', 'Delete']) {
+      await waitFor(() => expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('false'))
+    }
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Access settings' }))
+    await screen.findByRole('dialog')
+    expect(view.writes).toEqual([])
+  })
+
   // Silently rejecting a real form event must not discard a password that never reached HTTP.
   it.each([false, true])('preserves the unsent password through blocked real-form saves and sends it once after recovery, admin=%s', async admin => {
     const view = await page(admin, ['update'], true)

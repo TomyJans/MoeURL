@@ -8,7 +8,7 @@ interface Link { id: string; slug: string; url: string; targetUrl: string; statu
 interface Group { key: string; updatedAt: string; permissions: string[] }
 interface User { id: string; username: string }
 test.describe.configure({ mode: 'serial' })
-test.use({ actionTimeout: 10_000 })
+test.use({ actionTimeout: 10_000, trace: 'retain-on-failure' })
 
 /** Requires a real disposable session and a successful business envelope. */
 async function api<T>(request: APIRequestContext, path: string, data?: unknown): Promise<T> {
@@ -100,8 +100,40 @@ for (const language of ['zh-CN', 'en']) for (const width of [1280, 320]) for (co
       await qr.getByRole('button', { name: en ? 'Close' : '关闭', exact: true }).click()
       await expect(qr).toHaveCount(0)
       if (admin) {
+        // A real background read must expose the same lock as the final write guard.
+        const rowListURL = '**/api/v1/admin/short-link/list?**'
+        let releaseRows!: () => void, observeRows!: () => void
+        const rowsReleased = new Promise<void>(resolve => { releaseRows = resolve })
+        const rowsObserved = new Promise<void>(resolve => { observeRows = resolve })
+        await page.route(rowListURL, async route => {
+          const response = await route.fetch()
+          observeRows()
+          await rowsReleased
+          await route.fulfill({ response })
+        })
+        try {
+          await page.context().setOffline(true)
+          await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+          await page.context().setOffline(false)
+          await rowsObserved
+          await expect(page.getByRole('menu')).toBeHidden()
+          await more.click()
+          for (const name of [en ? 'Access settings' : '访问配置', en ? 'Disable' : '禁用', en ? 'Delete' : '删除']) {
+            await expect(page.getByRole('menuitem', { name, exact: true })).toBeDisabled()
+          }
+          expect(writes).toEqual([])
+        } finally {
+          releaseRows()
+          await page.context().setOffline(false)
+        }
+        for (const name of [en ? 'Access settings' : '访问配置', en ? 'Disable' : '禁用', en ? 'Delete' : '删除']) {
+          await expect(page.getByRole('menuitem', { name, exact: true })).toBeEnabled()
+        }
+        await page.unroute(rowListURL)
+        await more.click()
+        await expect(page.getByRole('menu')).toBeHidden()
         for (const [label, status] of [[en ? 'Disable' : '禁用', 'disabled'], [en ? 'Enable' : '启用', 'active']] as const) {
-          await dismissFeedback(page); await more.click()
+          await dismissFeedback(page); await expect(page.getByRole('menu')).toBeHidden(); await more.click()
           const updated = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/admin/short-link/update')
           const listed = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/v1/admin/short-link/list')
           await page.getByRole('menuitem', { name: label, exact: true }).click()
@@ -109,7 +141,7 @@ for (const language of ['zh-CN', 'en']) for (const width of [1280, 320]) for (co
           const result = await (await listed).json() as { code: number; data: { items: Link[] } }
           expect(result.code).toBe(0); expect(result.data.items.find(item => item.id === link.id)?.status).toBe(status)
         }
-        await dismissFeedback(page); await more.click()
+        await dismissFeedback(page); await expect(page.getByRole('menu')).toBeHidden(); await more.click()
         await page.getByRole('menuitem', { name: en ? 'Access settings' : '访问配置', exact: true }).click()
         const settings = page.getByRole('dialog'), target = 'https://example.com/updated-' + keyword
         await settings.getByRole('textbox', { name: en ? 'Target URL' : '目标链接', exact: true }).fill(target)
