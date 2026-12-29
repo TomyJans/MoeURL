@@ -2,7 +2,7 @@
 
 ## v0.96.0 设计中的身份绑定
 
-[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。Task 1–3 已增加当前密码证明、临时尝试和独立 HTTP 绑定闭环，装配在 `internal/app/app.go`，复用同一个 `auth.Service`，前端与整版交付仍待完成，证据见[验收](v0.96.0-acceptance.md)。
+[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。Task 1–3 已增加当前密码证明、临时尝试和独立 HTTP 绑定闭环，装配在 `internal/app/app.go`，复用同一个 `auth.Service`，Task 4 已接入独立本人面板、严格 DTO 和管理双 callback 展示，其本地前端／切片浏览器证据见验收第 9 节，独立审查与整版交付保持后续，证据见[验收](v0.96.0-acceptance.md)。
 
 ## 前端检查资源边界
 
@@ -795,3 +795,5 @@ OIDC Provider 的组映射配置保存在 oidc_provider.group_mapping JSONB 中�
 Task 2 使用独立的 `oidc_identity_link_attempt` 临时表保存本人、准确 Session 摘要、提供商完整版本和浏览器关联。SQLC 创建查询从同一次数据库时钟生成创建时间和五分钟到期时间，消费查询按 state 与浏览器摘要单条删除，并返回数据库时间供后续 callback 判断过期。已经匹配并消费的过期尝试不会恢复。
 
 清理查询每批最多 500 条，按到期时间和 state 摘要排序，并跳过已锁定行。`00053 Down` 只删除临时表及其索引，保留既有外部身份和审计。本人目录和审计使用独立 SQLC 查询，账号资格及准确 Session 锁检查继续复用现有 auth 查询。目录中的数据库可用性还须由 Task 3 结合 OIDC 运行配置判定，完整业务与 HTTP 行为仍待 Task 3 实施。
+
+Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任只作用于 v0.7 与 v0.96 两份 OIDC 浏览器规格的隔离上下文。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。

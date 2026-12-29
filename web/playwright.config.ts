@@ -102,6 +102,7 @@ const servers = e2eEnvironments.map(({ baseURL, port, oidcPort }, index) => {
           MOEURL_POSTGRES_PASSWORD: e2ePostgresPassword,
           MOEURL_DATABASE_URL: e2eDatabaseURL,
           MOEURL_E2E_OIDC_PORT: oidcPort,
+          MOEURL_E2E_OIDC_HTTPS_PORT: String(Number(oidcPort) + 1000),
           MOEURL_PUBLIC_BASE_URL: baseURL,
           MOEURL_OIDC_ENCRYPTION_KEY: oidcEncryptionKey,
           MOEURL_BUILD_COMMIT: buildSource.commit,

@@ -86,16 +86,18 @@ describe('OIDC E2E port configuration', () => {
     await expect(import('./e2e/support')).rejects.toThrow(/MOEURL_E2E_OIDC_PORT/)
   })
 
-  it('shares one validated port with the Playwright Compose environment', async () => {
-    vi.stubEnv('MOEURL_E2E_OIDC_PORT', '65535')
+  it('shares validated HTTP and HTTPS ports with the Playwright Compose environment', async () => {
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', '64535')
     vi.resetModules()
 
     const support = await import('./e2e/support')
     const { default: config } = await import('./playwright.config')
     const webServer = config.webServer as { env?: Record<string, string> }
 
-    expect(support.e2eOIDCPort).toBe('65535')
+    expect(support.parseE2EOIDCPort('65535')).toBe('65535')
+    expect(support.e2eOIDCPort).toBe('64535')
     expect(webServer.env?.MOEURL_E2E_OIDC_PORT).toBe(support.e2eOIDCPort)
+    expect(webServer.env?.MOEURL_E2E_OIDC_HTTPS_PORT).toBe('65535')
   })
 })
 
@@ -126,6 +128,7 @@ describe('parallel E2E environments', () => {
           MOEURL_E2E_COMPOSE_PROJECT: project,
           MOEURL_PUBLIC_BASE_URL: 'http://127.0.0.1:' + (18080 + i),
           MOEURL_E2E_OIDC_PORT: String(19100 + i),
+          MOEURL_E2E_OIDC_HTTPS_PORT: String(20100 + i),
         },
       })
     }
@@ -133,7 +136,7 @@ describe('parallel E2E environments', () => {
 
   it.each([
     ['MOEURL_E2E_PORT', '65533'], ['MOEURL_E2E_OIDC_PORT', '65535'],
-    ['MOEURL_E2E_PORT', '18998'], ['TEST_PARALLEL_INDEX', '4'], ['MOEURL_E2E_WORKERS', '0'],
+    ['MOEURL_E2E_PORT', '18998'], ['MOEURL_E2E_PORT', '20000'], ['TEST_PARALLEL_INDEX', '4'], ['MOEURL_E2E_WORKERS', '0'],
   ])('rejects unsafe parallel settings for %s=%s', async (key, value) => {
     vi.stubEnv('MOEURL_E2E_WORKERS', '4')
     vi.stubEnv('MOEURL_E2E_OIDC_PORT', '19000')

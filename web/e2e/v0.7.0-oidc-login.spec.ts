@@ -15,6 +15,9 @@ import {
 const clientSecret = 'e2e-client-secret'
 const issuerURL = `http://127.0.0.1:${e2eOIDCPort}`
 
+// Trust only this isolated fake IdP's deliberately public test certificate.
+test.use({ ignoreHTTPSErrors: true })
+
 test('test identity provider requires the openid authorization scope', async ({ request }) => {
   const params = new URLSearchParams({
     client_id: 'moeurl-allowed', redirect_uri: 'http://127.0.0.1/callback',

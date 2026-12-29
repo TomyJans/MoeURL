@@ -184,7 +184,7 @@ it('invalidates a pending template confirmation when the template selection chan
 })
 
 it('keeps existing-provider editing outside template controls and drops a stale create confirmation on selection', async () => {
-  const provider: OIDCProvider = { id: '00000000-0000-4000-8000-000000000701', key: 'company', displayName: 'Company SSO', issuerUrl: 'https://id.example.com', clientId: 'company-client', clientSecretConfigured: true, allowedEmailDomains: ['example.com'], groupMapping: { enabled: false, claimName: '', mappings: [] }, enabled: true, callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback', updatedAt: '2026-10-28T00:00:00Z' }
+  const provider: OIDCProvider = { id: '00000000-0000-4000-8000-000000000701', key: 'company', displayName: 'Company SSO', issuerUrl: 'https://id.example.com', clientId: 'company-client', clientSecretConfigured: true, allowedEmailDomains: ['example.com'], groupMapping: { enabled: false, claimName: '', mappings: [] }, enabled: true, callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback', linkCallbackUrl: 'https://links.example.com/api/v1/account/oidc/company/link/callback', updatedAt: '2026-10-28T00:00:00Z' }
   mountTemplates({ providers: [provider] })
   await screen.findByRole('button', { name: /Company SSO/ })
   expect(screen.queryByRole('button', { name: 'Apply template' })).toBeNull()

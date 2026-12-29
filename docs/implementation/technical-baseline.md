@@ -2,7 +2,7 @@
 
 ## v0.96.0 设计中的增量契约
 
-[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。个人设置面板和管理员新增回调展示仍由 Task 4 实施。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
+[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。Task 4 已接入严格本人目录／start API、独立个人设置面板、中英和管理员双 callback 展示，前端及切片真实浏览器本地证据见验收第 9 节，独立审查和整版门禁保持后续。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
 
 ## 前端检查与仓库迁移维护
 
@@ -1246,4 +1246,6 @@ Task 3 新增 `GET /api/v1/account/oidc/identities`、`POST /api/v1/account/oidc
 
 绑定使用独立 16 个 start 和 8 个 callback 槽位，操作期限为 10 秒。密码证明复用同一个 `auth.Service`，事务外完成；最终事务依次锁 Provider、外部身份 advisory、本人和准确 Session。只创建 `external_identity` 及同事务固定元数据审计，同本人重放为 no-op，不写组、账号资料或 Session。只有身份插入的唯一约束错误映射统一冲突，审计存储错误保留基础设施分类。
 
-应用在 `internal/app/app.go` 接入服务和每分钟清理，一轮至多四批，每批 SQL 固定 500 条并跳过持锁记录。Provider 管理 DTO 追加 `linkCallbackUrl`，原 `callbackUrl` 保留。IdP 同一客户端须并列登记两个 URI，无新增环境密钥。Task 4 负责严格前端 DTO、管理展示与个人面板，实际验证与尚缺门禁见[验收第 8 节](v0.96.0-acceptance.md#8-task-3-后端本人绑定闭环本地证据)。
+应用在 `internal/app/app.go` 接入服务和每分钟清理，一轮至多四批，每批 SQL 固定 500 条并跳过持锁记录。Provider 管理 DTO 追加 `linkCallbackUrl`，原 `callbackUrl` 保留。IdP 同一客户端须并列登记两个 URI，无新增环境密钥。Task 4 已接入严格前端 DTO、管理展示与个人面板，切片本地证据见验收第 9 节。后端验证与尚缺门禁见[验收第 8 节](v0.96.0-acceptance.md#8-task-3-后端本人绑定闭环本地证据)。
+
+Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任只作用于 v0.7 与 v0.96 两份 OIDC 浏览器规格的隔离上下文。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。
