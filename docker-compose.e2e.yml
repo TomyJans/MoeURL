@@ -13,15 +13,14 @@ services:
       - "127.0.0.1:${MOEURL_E2E_OIDC_HTTPS_PORT:-20000}:${MOEURL_E2E_OIDC_HTTPS_PORT:-20000}"
 
   oidc-test:
-    image: node:26-alpine
+    image: ${MOEURL_E2E_OIDC_IMAGE:-${COMPOSE_PROJECT_NAME}-oidc-test}
+    pull_policy: never
+    build:
+      context: ./web/e2e
+      dockerfile: Dockerfile.oidc
     command: ["node", "/test/oidc-provider.mjs"]
     environment:
       OIDC_PORT: ${MOEURL_E2E_OIDC_PORT:-19000}
       OIDC_HTTPS_PORT: ${MOEURL_E2E_OIDC_HTTPS_PORT:-20000}
     network_mode: "service:app"
     restart: unless-stopped
-    volumes:
-      - ./web/e2e/oidc-provider.mjs:/test/oidc-provider.mjs:ro
-      - ./web/e2e/oidc-client-auth.mjs:/test/oidc-client-auth.mjs:ro
-      - ./web/e2e/certs/oidc-test-key.pem:/test/certs/oidc-test-key.pem:ro
-      - ./web/e2e/certs/oidc-test-cert.pem:/test/certs/oidc-test-cert.pem:ro

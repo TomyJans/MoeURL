@@ -53,6 +53,7 @@ import { ApiClientError } from '@/shared/api/client'
 import { useAccountIdentity, revokeAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 
 const props = defineProps<{ userId: string; active: boolean }>()
+const emit = defineEmits<{ sessionRevoked: [] }>()
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -127,6 +128,7 @@ function begin(key: string) {
 
 /** Revokes only the request's current identity and avoids routing a later login away. */
 async function expireSession() {
+  emit('sessionRevoked')
   revoked.value = true
   closeConfirmation()
   const cancelled = revokeAccountIdentity(client, true)
@@ -153,7 +155,11 @@ async function submit() {
     try {
       if (request !== sequence || !identity.isCurrent(owner) || !eligible.value || query.isError.value) return
       closeConfirmation()
-      navigateOIDCIdentityLink(result.authorizationUrl)
+      try { navigateOIDCIdentityLink(result.authorizationUrl) }
+      catch {
+        toast.error(t('oidcIdentityLink.failed'))
+        void query.refetch()
+      }
     } finally { result.authorizationUrl = '' }
   } catch (error) {
     if (request !== sequence || !identity.isCurrent(owner) || !eligible.value) return

@@ -11,3 +11,5 @@ openssl req -x509 -newkey rsa:2048 -noenc -keyout oidc-test-key.pem -out oidc-te
 ```
 
 每个 worker 的 HTTPS 端口为其 OIDC HTTP 端口加 1000。Compose 仅向 loopback 发布这些端口，四个 worker 使用不同应用、IdP 和数据库。IdP 收到退出信号时关闭两个 listener 及连接。
+
+标准 Compose 使用上级目录的 `Dockerfile.oidc`，将原 provider、client-auth 和本目录的两份公开资产 COPY 到镜像内的 `/test` 布局。首个 webServer 构建一次本轮共享镜像，四个 worker 各自启动独立容器，避免依赖 Windows 宿主的文件 bind mount。替换证书后按原 `pnpm test:e2e` 入口执行，新的运行会重新准备 fixture 镜像。

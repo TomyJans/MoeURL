@@ -17,6 +17,13 @@ async function reserve(port, host = '127.0.0.1') {
   await once(server, 'listening')
   return server
 }
+/** Stops a fixture process and waits for its exit before releasing the test. */
+async function stopChild(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const exited = once(child, 'exit')
+  child.kill('SIGTERM')
+  await exited
+}
 /** Requests only the disposable TLS fixture with its deliberately self-signed certificate. */
 function httpsGet(url) {
   return new Promise((resolve, reject) => {
@@ -60,12 +67,19 @@ test('four IdPs publish isolated HTTPS authorization endpoints and release both 
       console.info(JSON.stringify({ worker: index, httpPort: port, httpsPort: port + 1000, discovery: true, httpsAuthorization: true }))
     }
   } finally {
-    await Promise.all(children.map(async child => { const exited = once(child, 'exit'); child.kill('SIGTERM'); await exited }))
+    await Promise.all(children.map(stopChild))
   }
   const released = []
   try { for (const offset of [0, 1, 2, 3, 1000, 1001, 1002, 1003]) released.push(await reserve(firstPort + offset)) }
   finally { await Promise.all(released.map(server => new Promise(resolve => server.close(resolve)))) }
   assert.equal(released.length, 8)
+})
+
+test('fixture cleanup completes when a child already exited before cleanup registration', { timeout: 1_000 }, async () => {
+  const child = spawn(process.execPath, ['-e', 'process.exit(1)'], { stdio: 'ignore', windowsHide: true })
+  await once(child, 'exit')
+  await stopChild(child)
+  assert.equal(child.exitCode, 1)
 })
 
 test('an occupied HTTPS listener makes the fixture exit and releases its HTTP listener', { timeout: 15_000 }, async () => {

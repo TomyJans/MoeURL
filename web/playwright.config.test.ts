@@ -102,6 +102,25 @@ describe('OIDC E2E port configuration', () => {
 })
 
 describe('parallel E2E environments', () => {
+  it('builds one copied provider image before starting four independent Compose services', async () => {
+    vi.stubEnv('MOEURL_E2E_WORKERS', '4')
+    vi.stubEnv('MOEURL_E2E_PORT', '18080')
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', '19100')
+    vi.stubEnv('MOEURL_E2E_COMPOSE_PROJECT', 'moeurl-e2e-copy-run')
+    vi.stubEnv('MOEURL_E2E_SKIP_DOCKER', '0')
+    vi.stubEnv('MOEURL_E2E_APP_IMAGE', 'moeurl-e2e:ci')
+    vi.resetModules()
+    const { default: config } = await import('./playwright.config')
+    const servers = config.webServer as Array<{ command: string; env: Record<string, string> }>
+    expect(servers).toHaveLength(4)
+    for (const [index, server] of servers.entries()) {
+      expect(server.command).toBe('node web/scripts/e2e-compose-start.mjs')
+      expect(server.env.MOEURL_E2E_COMPOSE_PROJECT).toBe(`moeurl-e2e-copy-run-w${index}`)
+      expect(server.env.MOEURL_E2E_OIDC_IMAGE).toBe('moeurl-e2e-copy-run-oidc-test')
+      expect(server.env.MOEURL_E2E_BUILD_OIDC).toBe(index === 0 ? '1' : '0')
+    }
+  })
+
   it('keeps worker URLs, Compose projects and database probes aligned after a restart', async () => {
     vi.stubEnv('MOEURL_E2E_WORKERS', '4')
     vi.stubEnv('MOEURL_E2E_PORT', '18080')

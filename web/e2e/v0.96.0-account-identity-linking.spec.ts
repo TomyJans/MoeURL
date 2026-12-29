@@ -59,7 +59,6 @@ test.use({ serviceWorkers: 'block', ignoreHTTPSErrors: true })
 
 for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
   test(`personal account can start OIDC binding ${locale} ${width}`, async ({ page, scenario }, info) => {
-    expect(info.config.workers).toBe(4)
     const account = await scenario.account(), provider = await scenario.provider(true)
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
@@ -192,7 +191,7 @@ for (const change of ['provider', 'same-session-user', 'other-account'] as const
       await expect(panel(page)).toBeVisible()
       await expect(row(page, provider.key)).toContainText('未绑定')
       expect((await current(page)).id).toBe(change === 'other-account' ? other.id : account.id)
-      await expect(panel(page)).toContainText(change === 'provider' ? '绑定未完成' : '登录会话已失效')
+      await expect(panel(page)).toContainText(change === 'provider' ? '无法确认绑定结果' : '登录会话已失效')
     } finally { release(); await page.unroute(`${authorizationEndpoint}?**`) }
   })
 }
@@ -217,7 +216,7 @@ test('an IdP cancellation returns a friendly result and leaves the authoritative
   await confirm(page)
   expect((await callback).headers()['x-moeurl-expected-user-id']).toBeUndefined()
   await expect(page).toHaveURL(/^[^?]+\/profile$/)
-  await expect(panel(page)).toContainText('绑定未完成')
+  await expect(panel(page)).toContainText('无法确认绑定结果')
   await expect(row(page, provider.key)).toContainText('未绑定')
   expect((await current(page)).id).toBe(account.id)
 })

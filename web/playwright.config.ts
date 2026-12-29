@@ -91,11 +91,12 @@ const servers = e2eEnvironments.map(({ baseURL, port, oidcPort }, index) => {
         url: `${baseURL}/api/v1/health`,
       }
     : {
-        command:
-          'node -e "const { execFileSync } = require(\'node:child_process\'); const project = process.env.MOEURL_E2E_COMPOSE_PROJECT; const args = [\'compose\', \'-p\', project, \'-f\', \'docker-compose.yml\', \'-f\', \'docker-compose.e2e.yml\']; execFileSync(\'docker\', [...args, \'down\', \'-v\'], { stdio: \'inherit\' }); execFileSync(\'docker\', [...args, \'up\', process.env.MOEURL_E2E_APP_IMAGE ? \'--no-build\' : \'--build\'], { stdio: \'inherit\' });"',
+        command: 'node web/scripts/e2e-compose-start.mjs',
         cwd: '..',
         env: {
           MOEURL_E2E_COMPOSE_PROJECT: composeProjectNames[index]!,
+          MOEURL_E2E_OIDC_IMAGE: `${projectRoot}-oidc-test`,
+          MOEURL_E2E_BUILD_OIDC: index === 0 ? '1' : '0',
           MOEURL_ENV: 'development',
           MOEURL_ANALYTICS_COUNTRY_HEADER: 'X-MoeURL-E2E-Country',
           MOEURL_HTTP_PORT: port,

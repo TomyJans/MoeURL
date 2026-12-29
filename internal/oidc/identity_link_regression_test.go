@@ -424,8 +424,33 @@ type linkCleanupFailDB struct {
 	notified chan struct{}
 }
 
+func TestIdentityLinkCleanupNotificationDoesNotBlock(t *testing.T) {
+	notified := make(chan struct{}, 1)
+	notified <- struct{}{}
+	db := &linkCleanupFailDB{notified: notified}
+	done := make(chan error, 1)
+	finished := make(chan struct{})
+	go func() { defer close(finished); _, err := db.Exec(t.Context(), "cleanup"); done <- err }()
+	t.Cleanup(func() {
+		select {
+		case <-notified:
+		default:
+		}
+		<-finished
+	})
+	select {
+	case err := <-done:
+		require.EqualError(t, err, "private failure")
+	case <-time.After(time.Second):
+		t.Fatal("cleanup notification blocked on a full channel")
+	}
+}
+
 func (d *linkCleanupFailDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
-	d.notified <- struct{}{}
+	select {
+	case d.notified <- struct{}{}:
+	default:
+	}
 	return pgconn.CommandTag{}, errors.New("private failure")
 }
 

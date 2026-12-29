@@ -222,7 +222,7 @@ server {
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
     }
 
-    location ~ ^/api/v1/auth/oidc/[^/]+/callback$ {
+    location ~ ^/api/v1/(auth/oidc/[^/]+|account/oidc/[^/]+/link)/callback$ {
         limit_req zone=moeurl_oidc_callback burst=10 nodelay;
         access_log /var/log/nginx/access.log moeurl_path_only;
         error_log /var/log/nginx/error.log crit;

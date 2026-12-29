@@ -96,6 +96,17 @@ it('preserves the password, avoids caches and clears password after success', as
   expect(JSON.stringify(client.getQueryCache().getAll().map(q => q.state.data))).not.toContain('state=once')
   expect(screen.queryByTestId('oidc-identity-link-form')).toBeNull()
 })
+it('reports a browser navigation failure after clearing confirmation secrets', async () => {
+  const response = { authorizationUrl: 'https://id.example/authorize?state=once', expiresAt: '2026-12-30T00:05:00Z' }
+  vi.mocked(startOIDCIdentityLink).mockResolvedValue(response)
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => { throw new DOMException('private detail', 'SecurityError') })
+  mount(); await open(); await fill(); await submit()
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('oidcIdentityLink.failed'))
+  expect(response.authorizationUrl).toBe('')
+  expect(vi.mocked(startOIDCIdentityLink).mock.calls[0]![2].currentPassword).toBe('')
+  expect(screen.queryByTestId('oidc-identity-link-form')).toBeNull()
+  await waitFor(() => expect(getOIDCIdentities).toHaveBeenCalledTimes(2))
+})
 it.each([
   [100001, 'invalid'], [110101, 'wrongPassword'], [110103, 'rateLimited'], [110105, 'passwordRequired'],
   [120001, 'notAllowed'], [340101, 'unavailable'], [340106, 'conflict'], [340107, 'notAllowed'], [340104, 'unavailable'], [900000, 'failed'], [500, 'failed'],

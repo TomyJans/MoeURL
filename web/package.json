@@ -17,6 +17,7 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "vue-tsc --noEmit",
     "test:e2e": "playwright test",
+    "test:e2e-compose": "node --test scripts/e2e-compose-start.runtime.mjs",
     "test:e2e-routing": "node --test scripts/e2e-worker-routing.runtime.mjs",
     "test:e2e-cleanup": "node --test scripts/e2e-oidc-cleanup.runtime.mjs"
   },

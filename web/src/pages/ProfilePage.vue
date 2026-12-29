@@ -55,7 +55,7 @@
 
       <PasswordChangePanel @session-revoked="identityRevoked = true" />
 
-      <OIDCIdentityLinkPanel :key="'oidc-' + currentUser.id" :user-id="currentUser.id" :active="!identityRevoked && currentUser.group !== 'guest' && !currentUserQuery.isError.value" />
+      <OIDCIdentityLinkPanel :key="'oidc-' + currentUser.id" :user-id="currentUser.id" :active="!identityRevoked && currentUser.group !== 'guest' && !currentUserQuery.isError.value" @session-revoked="identityRevoked = true" />
 
       <AccountPreferencesPanel
         :key="currentUser.id" :user-id="currentUser.id"
