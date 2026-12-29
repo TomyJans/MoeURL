@@ -796,4 +796,4 @@ Task 2 使用独立的 `oidc_identity_link_attempt` 临时表保存本人、准�
 
 清理查询每批最多 500 条，按到期时间和 state 摘要排序，并跳过已锁定行。`00053 Down` 只删除临时表及其索引，保留既有外部身份和审计。本人目录和审计使用独立 SQLC 查询，账号资格及准确 Session 锁检查继续复用现有 auth 查询。目录中的数据库可用性还须由 Task 3 结合 OIDC 运行配置判定，完整业务与 HTTP 行为仍待 Task 3 实施。
 
-Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任只作用于 v0.7 与 v0.96 两份 OIDC 浏览器规格的隔离上下文。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。
+Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任限定在实际导航到本地授权端点的隔离上下文，具体为 v0.7、v0.31 和 v0.96 的规格上下文，以及 v0.9 显式创建的 visitorContext。v0.9 的管理员 page 和 restoredContext 保持默认证书校验。初版只覆盖 v0.7 与 v0.96，遗漏两份旧规格的 3 个场景，独立审查 M1 经真实 RED 后完成定向修复，准确证据见验收第 9.1 节。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。
