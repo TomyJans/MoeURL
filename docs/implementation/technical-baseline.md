@@ -1,5 +1,9 @@
 # 技术基线
 
+## v0.96.0 设计中的增量契约
+
+[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前未实现或验证，不能把规划端点当作可用 API。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
+
 ## 前端检查与仓库迁移维护
 
 前端仍使用 `web/package.json` 声明的 Node.js 26.x 和 pnpm。Vitest 最多并行 4 个 worker，限制共享运行机同时创建的 jsdom 实例及真实二维码编码任务；`pnpm test` 和 `pnpm test:coverage` 共用该配置，覆盖率阈值仍为四项 100%，不额外放宽超时。

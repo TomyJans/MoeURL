@@ -1,5 +1,9 @@
 # MoeURL 文档中心
 
+## 当前设计（2026-12-29，v0.96.0）
+
+[本地账号主动绑定 OIDC 身份](product/scope-v0.96.0.md)已通过独立设计审查及 F1–F3 定向复审，设计已批准。已有本地密码的本人先证明当前密码，再验证新外部身份，绑定不替换当前 Session 或写入自动组。独立 callback 需要在 IdP 客户端追加允许 URI。产品实现与验证均未开始，历史验收缺口保留，未发布部署。见[规格](specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)、[技术设计](superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)、[计划](implementation/v0.96.0-plan.md)、[任务](implementation/v0.96.0-tasks.md)和[验收](implementation/v0.96.0-acceptance.md)。
+
 ## 当前实施入口（2026-12-29，v0.95.0）
 
 [PR #506](https://github.com/TomyJans/MoeURL/pull/506) 已正常合并，后续 PR #507–510 的验证维护也已集成。当前产品基线为 `1a854b8b586641bdf47ffd9ba1b06036c0472a10`，其 [master push CI](https://github.com/TomyJans/MoeURL/actions/runs/52555135149) 全部 11 项通过，完整 E2E 为一次实际四 worker、558/558。交付恢复包已通过逐成员与离线核验，其中 4 份含运行时凭据的文本仅保存明确标记的脱敏副本。部分临时副本清理被自动审批拒绝，仍按预算保留。历史 RED 与 migration 测试先行证据缺口继续保留，整版尚未验收，未发布或部署。准确候选、恢复边界及清理状态见[验收第 9 节](implementation/v0.95.0-acceptance.md#9-交付恢复与验证维护收尾)。

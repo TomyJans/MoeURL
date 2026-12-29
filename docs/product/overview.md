@@ -1,5 +1,9 @@
 # MoeURL 产品总览
 
+## 当前设计（2026-12-29，v0.96.0）
+
+接续路线图的[本地账号主动绑定 OIDC 身份](scope-v0.96.0.md)已通过独立设计审查及 F1–F3 定向复审，设计已批准。它为已有本地密码的本人增加外部登录方式，保留现有账号、Session、短链和组授权。新增绑定与以后正常登录的自动组同步分别处理。当前尚未实现和验证，未发布部署，具体范围及取舍见[规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)与[验收](../implementation/v0.96.0-acceptance.md)。
+
 ## 当前开发（2026-12-29，v0.95.0）
 
 [PR #506](https://github.com/TomyJans/MoeURL/pull/506) 已正常合并，后续 PR #507–510 的验证维护也已集成。当前产品基线为 `1a854b8b586641bdf47ffd9ba1b06036c0472a10`，其 [master push CI](https://github.com/TomyJans/MoeURL/actions/runs/52555135149) 全部 11 项通过，完整 E2E 为一次实际四 worker、558/558。交付恢复包已通过逐成员与离线核验，其中 4 份含运行时凭据的文本仅保存明确标记的脱敏副本。部分临时副本清理被自动审批拒绝，仍按预算保留。历史 RED 与 migration 测试先行证据缺口继续保留，整版尚未验收，未发布或部署。准确候选、恢复边界及清理状态见[验收第 9 节](../implementation/v0.95.0-acceptance.md#9-交付恢复与验证维护收尾)。

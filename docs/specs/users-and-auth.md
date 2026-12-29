@@ -1,5 +1,9 @@
 # 用户与认证
 
+## v0.96.0 本人主动绑定设计
+
+[主动绑定规格](2026-12-29-v0.96.0-account-identity-linking-spec.md)规划已有本地密码的本人先证明当前密码，再验证新 OIDC 身份，新增绑定与审计原子提交。保留原账号、Session 和组授权，普通登录以后继续按原模型处理。初始管理员的账号不是 builtin，具备相同资格。纯 OIDC 再绑定、解绑和合并本版不实现。当前设计已通过独立审查及 F1–F3 定向复审并获批准，产品尚未实现，见[验收](../implementation/v0.96.0-acceptance.md)。
+
 ## v0.30.0 有界批量改组（已合并）
 
 独立 POST /api/v1/admin/user/batch-change-group 对 1–100 个唯一规范 UUID／完整版本与统一 user／admin 执行当前授权、全批预检及五秒原子改组／旧 Session 撤销／逐账号审计。v0.30.0 已通过 [PR #228](https://github.com/TomyJans/MoeURL/pull/228) 于 2026-10-28T13:21:25Z 合并为 `d582fba02772e62f2f3af2fe11e485728f5c0097`。最终候选 `f54567d` 的 [PR CI #40686801162](https://github.com/TomyJans/MoeURL/actions/runs/40686801162) 与该合并的 [master CI #40695791448](https://github.com/TomyJans/MoeURL/actions/runs/40695791448) 各九项成功，真实 CodeRabbit 覆盖最终候选、有效意见全部闭环；标准 Task1–4 与完整最终 SDD 归档核验已完成。未正式发布或部署。范围、逐候选验证、原失败及运行归属见[验收](../implementation/v0.30.0-acceptance.md)；不将旧本地浏览器或产品制品重归属给合并提交，不扩自定义组、多组或 OIDC 映射。
