@@ -114,7 +114,10 @@ async function upload(page: Page, text: string, mode: 'standard' | 'mapped') { a
 async function activate(control: Locator) {
   const role = await control.getAttribute('role')
   if (touchPages.has(control.page())) {
-    const target = role === 'combobox' ? control.locator('xpath=ancestor::*[@role="combobox"][1]') : control
+    // The combobox input ignores pointer events, so use the visible dropdown control.
+    const target = role === 'combobox'
+      ? control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " v-field ")][1]').locator('.v-field__append-inner')
+      : control
     await target.tap()
   } else { await control.focus(); await control.press('Enter') }
   if (role === 'option') await expect(control).toBeHidden()
