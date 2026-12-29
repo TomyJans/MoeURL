@@ -142,6 +142,9 @@ func (s *IdentityLinkService) Start(ctx context.Context, sessionID, expectedUser
 	var attempt sqlc.OidcIdentityLinkAttempt
 	err = s.transaction(ctx, "", func(q *sqlc.Queries) error {
 		if err := s.lockProvider(ctx, q, provider); err != nil {
+			if errors.Is(err, ErrLoginFailed) {
+				return ErrProviderNotFound
+			}
 			return err
 		}
 		if err := s.lockActor(ctx, q, userID, sessionID); err != nil {
