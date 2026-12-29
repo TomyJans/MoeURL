@@ -789,3 +789,9 @@ OIDC Provider 的组映射配置保存在 oidc_provider.group_mapping JSONB 中�
 身份 Resolver 在读取最终权限时合并手动成员关系与自动映射关系，自动关系按来源隔离，重复登录会以当前 claim 快照同步。Provider 管理 API 使用现有 updated_at 乐观并发，保存、移除和冲突均由真实 API 与中英文 Vuetify 管理界面表达。
 
 管理用户列表按手工与 OIDC 两类来源展示。原 `supplementalGroups` 及其完整集合替换语义保持不变，`oidcSupplementalGroups` 仅提供有效来源的去重组摘要，不包含外部身份或声明。配置引用另由 `oidcMappingReferenceCount` 表达，包含停用来源，避免将有效成员数误作可删除依据。现有组锁和 CAS 后拒绝仍被配置引用的空组删除，以业务码 `300207` 供页面解释并刷新目录，最终 SQL 条件和 FK 继续保护并发写入。
+
+## v0.96.0 绑定尝试数据决策
+
+Task 2 使用独立的 `oidc_identity_link_attempt` 临时表保存本人、准确 Session 摘要、提供商完整版本和浏览器关联。SQLC 创建查询从同一次数据库时钟生成创建时间和五分钟到期时间，消费查询按 state 与浏览器摘要单条删除，并返回数据库时间供后续 callback 判断过期。已经匹配并消费的过期尝试不会恢复。
+
+清理查询每批最多 500 条，按到期时间和 state 摘要排序，并跳过已锁定行。`00053 Down` 只删除临时表及其索引，保留既有外部身份和审计。本人目录和审计使用独立 SQLC 查询，账号资格及准确 Session 锁检查继续复用现有 auth 查询。目录中的数据库可用性还须由 Task 3 结合 OIDC 运行配置判定，完整业务与 HTTP 行为仍待 Task 3 实施。

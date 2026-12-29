@@ -156,6 +156,19 @@ type OidcIdentityGroupMembership struct {
 	UserGroupID pgtype.UUID `json:"user_group_id"`
 }
 
+type OidcIdentityLinkAttempt struct {
+	StateHash          []byte             `json:"state_hash"`
+	ProviderID         pgtype.UUID        `json:"provider_id"`
+	ProviderUpdatedAt  pgtype.Timestamptz `json:"provider_updated_at"`
+	UserID             pgtype.UUID        `json:"user_id"`
+	SessionHash        []byte             `json:"session_hash"`
+	NonceHash          []byte             `json:"nonce_hash"`
+	BrowserBindingHash []byte             `json:"browser_binding_hash"`
+	VerifierCiphertext []byte             `json:"verifier_ciphertext"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
 type OidcLoginAttempt struct {
 	StateHash          []byte             `json:"state_hash"`
 	ProviderID         pgtype.UUID        `json:"provider_id"`

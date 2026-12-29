@@ -1233,3 +1233,9 @@ v0.95.0 新增 OIDC Provider 组映射 JSONB 配置及其 SQLC 读写查询。�
 管理用户列表保留手工 `supplementalGroups`，另以可省略的只读 `oidcSupplementalGroups` 返回有效自动组的去重 `key`／`name` 摘要。手工完整集合写入和 CAS 不变，不接收该只读字段。用户组列表及自定义组更新响应的 `oidcMappingReferenceCount` 统计所有配置目标引用，包含停用来源，与 `memberCount` 独立。有引用的空组删除返回业务码 `300207` 和 HTTP `200`。前端阻止确认删除，服务端保留组锁、CAS、删除条件和 FK，并在过期目录被拒绝时刷新，不自动重放写入。
 
 管理接口继续使用 API v1 语义路径和业务错误码，Provider 更新遵循 updated_at 乐观并发，并完整替换组映射配置；省略 `groupMapping` 会保存禁用的空配置并清空该 Provider 的自动关系。callback 使用已验证 ID Token 顶层 claim，映射关闭时不解析组 claim。真实测试覆盖 PostgreSQL migration、callback、Resolver、Provider API、管理页面保存与移除、窄屏布局、未知 claim 值允许登录并清空当前身份来源旧授权，以及缺失 claim 等异常输入拒绝登录的路径。
+
+## v0.96.0 绑定尝试数据基线
+
+Task 2 新增 Goose `00053_oidc_identity_link_attempt.sql` 与 `queries/oidc_identity_link.sql`，仍通过 `go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate` 生成数据库访问代码。四类摘要强制 32 bytes，verifier 密文非空，提供商和本人外键按物理删除级联。尝试五分钟 TTL 由数据库时钟生成，消费以 state／浏览器摘要为条件原子删除并返回数据库时间，清理固定每批 500 条并使用 `SKIP LOCKED`。
+
+目录查询仅返回 key、displayName、数据库可用性和本人的 linked 状态，包含本人已绑定的软删除来源。业务层须再检查运行配置和当前 actor。审计查询将 actor 与 resource 同时固定为传入的本人 UUID，元数据固定为 `user`／`credential_change`／`external_identity`，不得接收 provider 或 subject 值。准确账号／Session 的事务前提复用既有 auth 查询。当前是数据层切片，业务集成与完整版本门禁分别见 [v0.96.0 计划](v0.96.0-plan.md)和[验收](v0.96.0-acceptance.md)。
