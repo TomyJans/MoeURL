@@ -1,5 +1,8 @@
 .git
 .codegraph
+**/.tmp
+web/test-results
+web/playwright-report
 Dockerfile
 docker-compose.yml
 README.md

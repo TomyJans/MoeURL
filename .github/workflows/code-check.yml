@@ -252,14 +252,10 @@ jobs:
           git diff --exit-code -- internal/db/sqlc
           test -z "$(git ls-files --others --exclude-standard -- internal/db/sqlc)"
 
-  e2e-shards:
-    name: E2E shard ${{ matrix.shard }}/4
+  e2e:
+    name: E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -283,18 +279,23 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
 
+      - name: Build shared E2E application image
+        run: docker build --tag moeurl-e2e:ci --build-arg "MOEURL_BUILD_COMMIT=$GITHUB_SHA" .
+
       - name: Run E2E
         working-directory: web
         env:
           MOEURL_E2E_BROWSER_CHANNEL: chrome
-          MOEURL_E2E_COMPOSE_PROJECT: moeurl-e2e-ci-${{ matrix.shard }}
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
+          MOEURL_E2E_COMPOSE_PROJECT: moeurl-e2e-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          MOEURL_E2E_APP_IMAGE: moeurl-e2e:ci
+          MOEURL_E2E_WORKERS: "4"
+        run: pnpm test:e2e --workers=4
 
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report
           path: web/playwright-report
           if-no-files-found: ignore
 
@@ -302,20 +303,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-test-results-${{ matrix.shard }}
+          name: playwright-test-results
           path: web/test-results
           if-no-files-found: ignore
-
-  e2e:
-    name: E2E
-    if: always()
-    needs: [e2e-shards]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every isolated E2E shard to pass
-        env:
-          E2E_SHARDS_RESULT: ${{ needs.e2e-shards.result }}
-        run: test "$E2E_SHARDS_RESULT" = success
 
   build:
     name: Build

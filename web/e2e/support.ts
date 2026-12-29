@@ -1,9 +1,28 @@
 import { expect } from '@playwright/test'
 import type { Page, TestInfo } from '@playwright/test'
 
-export const e2ePort = process.env.MOEURL_E2E_PORT ?? '8080'
-export const e2eHost = `127.0.0.1:${e2ePort}`
-export const e2eOIDCPort = parseE2EOIDCPort(process.env.MOEURL_E2E_OIDC_PORT)
+const workerCount = process.env.MOEURL_E2E_WORKERS ?? '1'
+if (!/^[1-4]$/.test(workerCount)) throw new Error('MOEURL_E2E_WORKERS must be between 1 and 4')
+
+const appPort = process.env.MOEURL_E2E_PORT ?? '8080'
+const oidcPort = Number(parseE2EOIDCPort(process.env.MOEURL_E2E_OIDC_PORT))
+if (!/^\d+$/.test(appPort) || Number(appPort) < 1 || Math.max(Number(appPort), oidcPort) + Number(workerCount) > 65_536) {
+  throw new Error('E2E application and OIDC ports must stay between 1 and 65535')
+}
+if (Math.abs(Number(appPort) - oidcPort) < Number(workerCount)) {
+  throw new Error('E2E application and OIDC port ranges overlap')
+}
+
+export const e2eEnvironments = Array.from({ length: Number(workerCount) }, (_, index) => {
+  const port = String(Number(appPort) + index)
+  const host = `127.0.0.1:${port}`
+  return { port, host, baseURL: `http://${host}`, oidcPort: String(oidcPort + index) }
+})
+
+// Playwright preserves the parallel slot when replacing a failed worker.
+const current = e2eEnvironments[Number(process.env.TEST_PARALLEL_INDEX ?? '0')]
+if (!current) throw new Error('No isolated E2E environment for this worker. Check MOEURL_E2E_WORKERS.')
+export const { port: e2ePort, host: e2eHost, oidcPort: e2eOIDCPort } = current
 export const e2eAdminUsername = process.env.MOEURL_E2E_ADMIN_USERNAME ?? 'admin'
 export const e2eAdminPassword = process.env.MOEURL_E2E_ADMIN_PASSWORD ?? 'admin-password'
 

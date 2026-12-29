@@ -98,3 +98,55 @@ describe('OIDC E2E port configuration', () => {
     expect(webServer.env?.MOEURL_E2E_OIDC_PORT).toBe(support.e2eOIDCPort)
   })
 })
+
+describe('parallel E2E environments', () => {
+  it('keeps worker URLs, Compose projects and database probes aligned after a restart', async () => {
+    vi.stubEnv('MOEURL_E2E_WORKERS', '4')
+    vi.stubEnv('MOEURL_E2E_PORT', '18080')
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', '19100')
+    vi.stubEnv('MOEURL_E2E_COMPOSE_PROJECT', 'moeurl-e2e-run')
+    vi.stubEnv('MOEURL_E2E_SKIP_DOCKER', '0')
+    vi.stubEnv('MOEURL_E2E_APP_IMAGE', 'moeurl-e2e:ci')
+    vi.stubEnv('TEST_PARALLEL_INDEX', '2')
+    vi.stubEnv('TEST_WORKER_INDEX', '7')
+    vi.resetModules()
+    const { default: config } = await import('./playwright.config')
+    const support = await import('./e2e/support')
+    expect(config.workers).toBe(4)
+    expect(config.use?.baseURL).toBe('http://127.0.0.1:18082')
+    expect(support.e2eHost).toBe('127.0.0.1:18082')
+    expect(support.e2eOIDCPort).toBe('19102')
+    expect(config.webServer).toHaveLength(4)
+    for (const i of [0, 1, 2, 3]) {
+      const project = 'moeurl-e2e-run-w' + i
+      expect(config.metadata?.e2eComposeProjectNames[i]).toBe(project)
+      expect((config.webServer as unknown[])[i]).toMatchObject({
+        url: 'http://127.0.0.1:' + (18080 + i) + '/api/v1/health',
+        env: {
+          MOEURL_E2E_COMPOSE_PROJECT: project,
+          MOEURL_PUBLIC_BASE_URL: 'http://127.0.0.1:' + (18080 + i),
+          MOEURL_E2E_OIDC_PORT: String(19100 + i),
+        },
+      })
+    }
+  })
+
+  it.each([
+    ['MOEURL_E2E_PORT', '65533'], ['MOEURL_E2E_OIDC_PORT', '65535'],
+    ['MOEURL_E2E_PORT', '18998'], ['TEST_PARALLEL_INDEX', '4'], ['MOEURL_E2E_WORKERS', '0'],
+  ])('rejects unsafe parallel settings for %s=%s', async (key, value) => {
+    vi.stubEnv('MOEURL_E2E_WORKERS', '4')
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', '19000')
+    vi.stubEnv(key, value)
+    vi.resetModules()
+    await expect(import('./playwright.config')).rejects.toThrow(/E2E/)
+  })
+
+  it('attempts every isolated cleanup even if one project fails', async () => {
+    const { cleanupE2EProjects } = await import('./e2e/compose-teardown')
+    const run = vi.fn().mockImplementationOnce(() => { throw new Error('down failed') })
+    const projects = ['moeurl-e2e-run-w0', 'moeurl-e2e-run-w1']
+    expect(() => cleanupE2EProjects(projects, false, run)).toThrow(/cleanup/)
+    expect(run.mock.calls.map(([, args]) => args[2])).toEqual(projects)
+  })
+})

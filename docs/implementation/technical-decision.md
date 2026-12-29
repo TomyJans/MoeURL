@@ -681,7 +681,7 @@ Docker 可用性探测采用轻量的服务端版本接口，并给予独立的 
 - Vue Testing Library：组件测试。
 - Playwright：端到端测试。
 
-Playwright 通过独立的 `setup` project 先完成一次初始化 UI 流程，再让业务 spec 并行执行；需要共享状态的受保护访问 spec 在文件内显式串行。
+CI 在一个 E2E 任务中启动一次 Playwright，以 4 个 worker 按文件并行运行。登录策略和内置组权限会改变全站状态，因此各 worker 按稳定的 `parallelIndex` 分配独立的应用、OIDC 服务和 PostgreSQL 数据库。CI 复用同一应用镜像，运行时分别注入各自的公开地址。独立的 `setup` project 先初始化所有环境，需要共享状态的受保护访问 spec 在文件内显式串行。
 
 Playwright 默认使用隔离的 Docker Compose 环境。仅当 Docker Desktop 或外部镜像仓库不可用，且已保留原始失败证据时，才允许改用干净数据库、当前 Go 实现和当前前端产物运行同一套浏览器断言；回退不得掩盖应用构建、迁移或启动错误。
 

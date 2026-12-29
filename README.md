@@ -291,6 +291,8 @@ pnpm test:e2e
 
 E2E 会使用独立的 Compose project name、独立应用宿主端口和本次运行专用数据库密码，并显式以 `MOEURL_ENV=development` 运行测试应用，避免本地 HTTP 测试受 Secure Cookie 影响。PostgreSQL 不映射宿主机端口。E2E 只清理该测试 project 的数据卷，不会删除日常生产或开发数据库卷。如需指定测试 project 名，可设置 `MOEURL_E2E_COMPOSE_PROJECT`；最终名称必须使用带非空后缀的 `moeurl-e2e-` 保留前缀，日常开发和生产 project 不得使用该命名空间。
 
+CI 在一个 E2E 任务中运行一次 Playwright，使用 4 个并行 worker，共用一次构建的应用镜像。本地默认使用 1 个 worker，在 `web` 目录设置 `$env:MOEURL_E2E_WORKERS="4"` 后执行 `pnpm test:e2e` 即可启用相同并发度。应用和 OIDC 分别从 `MOEURL_E2E_PORT` 和 `MOEURL_E2E_OIDC_PORT` 起连续占用 4 个端口，默认是 8080–8083 和 19000–19003。每个 worker 使用独立的 Compose 项目和数据库。
+
 项目要求后端和前端测试覆盖率均达到 100%。当前 CI 已配置覆盖率门禁，未达到 100% 时会失败。
 
 Docker Compose 验证；生产配置检查仍需在已初始化 `production_compose` 的部署 Shell 中执行：

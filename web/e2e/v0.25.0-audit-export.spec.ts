@@ -27,7 +27,7 @@ async function attachJSON(info: TestInfo, name: string, value: unknown) {
 
 /** Advances only the owned disposable database sequence; every audit row still comes from business APIs. */
 async function prepareBigintSequence(info: TestInfo) {
-  const project: unknown = info.config.metadata.e2eComposeProjectName
+  const project: unknown = info.config.metadata.e2eComposeProjectNames[info.parallelIndex]
   expect(info.config.metadata.e2eSkipDockerCompose).toBe(false)
   if (typeof project !== 'string' || !/^moeurl-e2e-[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error('Audit fixture requires an owned E2E Compose project')
   const run = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim()

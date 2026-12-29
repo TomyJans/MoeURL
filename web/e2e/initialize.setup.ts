@@ -1,13 +1,12 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import {
   e2eAdminPassword,
   e2eAdminUsername,
-  e2eHost,
+  e2eEnvironments,
   serializedPayloadIncludesSecret,
 } from './support'
 
 const invalidSetupTokenCode = 900102
-const e2eShortLinkOrigin = `http://${e2eHost}`
 
 test.use({ trace: 'off' })
 
@@ -21,7 +20,21 @@ interface InitStatusPayload {
   meta: Record<string, unknown>
 }
 
-test('initialization', async ({ page }) => {
+test('initialization', async ({ browser }, info) => {
+  expect(info.config.workers).toBeLessThanOrEqual(e2eEnvironments.length)
+  await Promise.all(e2eEnvironments.map(async ({ baseURL, host }) => {
+    const context = await browser.newContext({ baseURL, locale: 'zh-CN' })
+    try {
+      await initialize(await context.newPage(), host)
+    } finally {
+      await context.close()
+    }
+  }))
+})
+
+/** Initializes each worker's database with its own public short-link origin. */
+async function initialize(page: Page, e2eHost: string) {
+  const e2eShortLinkOrigin = `http://${e2eHost}`
   page.setDefaultTimeout(30_000)
   const status = await page.request.get('/api/v1/init/status')
   await expect(status).toBeOK()
@@ -122,7 +135,7 @@ test('initialization', async ({ page }) => {
     expectTokenAbsentFromResponse(setupPayload, setupToken)
   }
   await expect(page.getByTestId('setup-completion')).toBeVisible()
-})
+}
 
 /** Returns the production setup credential without including its value in assertion output. */
 function requiredSetupToken(): string {
