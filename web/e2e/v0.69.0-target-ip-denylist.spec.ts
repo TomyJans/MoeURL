@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { expect, test as base } from '@playwright/test'
 import type { APIRequestContext, BrowserContext, Locator, Page, Request } from '@playwright/test'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
+import { withMenuActionDiagnostics } from './support/menu-action-diagnostics'
 
 type Policy = { addresses: string[]; updatedAt: string }
 type DNSPolicy = { hosts?: string[]; suffixes?: string[]; enabled?: boolean; updatedAt: string }
@@ -186,12 +187,14 @@ for (const language of ['en', 'zh-CN'] as const) for (const width of [1280, 390]
     for (const scope of ['own', 'admin'] as const) {
       await page.goto(scope === 'own' ? '/link' : '/admin/link')
       const row = page.getByTestId('console-link-row').filter({ hasText: historical.slug })
-      await row.getByRole('button', { name: labels.more, exact: true }).click()
-      await page.getByRole('menuitem', { name: labels.configure, exact: true }).click()
       const dialog = page.getByRole('dialog')
       const target = dialog.getByRole('textbox', { name: labels.editTarget, exact: true })
       const endpoint = '/api/v1/' + (scope === 'admin' ? 'admin/' : '') + 'short-link/update'
-      await target.fill('https://203.0.113.20/changed')
+      await withMenuActionDiagnostics(page, info, `ip-${scope}-allowed-menu-action`, async () => {
+        await row.getByRole('button', { name: labels.more, exact: true }).click()
+        await page.getByRole('menuitem', { name: labels.configure, exact: true }).click()
+        await target.fill('https://203.0.113.20/changed')
+      })
       const allowed = page.waitForResponse(value => new URL(value.url()).pathname === endpoint)
       await dialog.getByRole('button', { name: labels.saveSettings, exact: true }).click()
       expect((await (await allowed).json()).code).toBe(0)
@@ -200,9 +203,11 @@ for (const language of ['en', 'zh-CN'] as const) for (const width of [1280, 390]
       await post(page.request, '/short-link/update', { id: historical.id, targetUrl: historicalTarget })
       await write(request, blocked)
       await page.reload()
-      await row.getByRole('button', { name: labels.more, exact: true }).click()
-      await page.getByRole('menuitem', { name: labels.configure, exact: true }).click()
-      await target.fill('https://[::ffff:192.0.2.1]/changed')
+      await withMenuActionDiagnostics(page, info, `ip-${scope}-denied-menu-action`, async () => {
+        await row.getByRole('button', { name: labels.more, exact: true }).click()
+        await page.getByRole('menuitem', { name: labels.configure, exact: true }).click()
+        await target.fill('https://[::ffff:192.0.2.1]/changed')
+      })
       const denied = page.waitForResponse(value => new URL(value.url()).pathname === endpoint)
       await dialog.getByRole('button', { name: labels.saveSettings, exact: true }).click()
       expect((await (await denied).json()).code).toBe(200121)
