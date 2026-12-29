@@ -683,6 +683,8 @@ Docker 可用性探测采用轻量的服务端版本接口，并给予独立的 
 
 共享组件测试中的 `VMenu` 通过注入关闭回调，由 `VListItem` 的同一个点击处理器先转发动作事件，再关闭菜单，避免同毫秒原生冒泡被 Vue 事件时间戳保护跳过。回归覆盖固定时钟、嵌套点击目标、内部开关、外部 `modelValue` 和唯一关闭通知。禁用项保留事件转发，供页面业务守卫断言使用。
 
+最大访问次数的 Chromium 浏览器测试在确认真实最终 `302`、`Location` 和目标请求后，通过独立 CDP session 的 `Page.stopLoading` 取消仍在进行的导航，再进入空白页。session 在 `finally` 中分离，协议错误继续使测试失败。该清理不等待外站响应，也不替代后续的权威额度与耗尽状态断言。
+
 CI 在一个 E2E 任务中启动一次 Playwright，以 4 个 worker 按文件并行运行。登录策略和内置组权限会改变全站状态，因此各 worker 按稳定的 `parallelIndex` 分配独立的应用、OIDC 服务和 PostgreSQL 数据库。CI 复用同一应用镜像，运行时分别注入各自的公开地址。独立的 `setup` project 先初始化所有环境，需要共享状态的受保护访问 spec 在文件内显式串行。
 
 E2E job 在构建业务镜像前运行独立的 Node.js 运行时回归。`pnpm test:e2e-routing` 使用真实 Playwright controller 与浏览器验证 worker 地址隔离和受控替换；`pnpm test:e2e-cleanup` 验证独立 fixture teardown 在测试体超时或资源清理失败时恢复共享权限。这两个命令与普通 Vitest、前端 coverage 分别执行。

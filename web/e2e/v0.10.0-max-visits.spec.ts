@@ -42,6 +42,13 @@ async function clickFinalRedirect(page: Page, slug: string, button: string) {
   const response = await responsePromise
   expect(response.status()).toBe(302)
   expect(response.headers().location).toBe(target)
+  // This suite runs in Chromium. Cancel the in-flight destination before starting cleanup navigation.
+  const session = await page.context().newCDPSession(page)
+  try {
+    await session.send('Page.stopLoading')
+  } finally {
+    await session.detach()
+  }
   await page.goto('about:blank')
 }
 
