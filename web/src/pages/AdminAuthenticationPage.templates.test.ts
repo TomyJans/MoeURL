@@ -24,6 +24,7 @@ function mountTemplates(options: { providers?: OIDCProvider[]; create?: () => Re
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     requests.push(path)
     if (path === '/api/v1/admin/oidc/provider/list') return response({ providers: options.providers ?? [] })
+    if (path === '/api/v1/admin/user-group/list') return response({ groups: [] })
     if (path === '/api/v1/admin/oidc/provider/create') {
       writes.push(JSON.parse(init!.body as string) as Record<string, unknown>)
       return options.create ? options.create() : response(null, 340100)
@@ -126,6 +127,32 @@ it.each(['secret', 'whitespace', 'disabled'] as const)('confirms replacement of 
   expect(await screen.findByRole('dialog')).toBeTruthy()
 })
 
+it('confirms replacement of a disabled mapping draft containing only a claim name', async () => {
+  const view = mountTemplates()
+  await beginCreate()
+  const enabled = screen.getByRole('checkbox', { name: 'Enable automatic supplemental group mapping' })
+  await fireEvent.click(enabled)
+  await fireEvent.update(screen.getByLabelText('Claim name'), 'department')
+  await fireEvent.click(enabled)
+  expect(screen.queryByLabelText('Claim name')).toBeNull()
+
+  await apply('Google')
+  await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep draft' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByLabelText('Provider key')).toHaveProperty('value', '')
+  await fireEvent.click(enabled)
+  expect(screen.getByLabelText('Claim name')).toHaveProperty('value', 'department')
+  await fireEvent.click(enabled)
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Apply template' }))
+  await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace draft' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByLabelText('Provider key')).toHaveProperty('value', 'google')
+  await fireEvent.click(enabled)
+  expect(screen.getByLabelText('Claim name')).toHaveProperty('value', '')
+  expect(view.writes).toEqual([])
+})
+
 it('restores the original blank manual defaults explicitly after using the Google template', async () => {
   mountTemplates()
   await beginCreate()
@@ -157,7 +184,7 @@ it('invalidates a pending template confirmation when the template selection chan
 })
 
 it('keeps existing-provider editing outside template controls and drops a stale create confirmation on selection', async () => {
-  const provider: OIDCProvider = { id: '00000000-0000-4000-8000-000000000701', key: 'company', displayName: 'Company SSO', issuerUrl: 'https://id.example.com', clientId: 'company-client', clientSecretConfigured: true, allowedEmailDomains: ['example.com'], enabled: true, callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback', updatedAt: '2026-10-28T00:00:00Z' }
+  const provider: OIDCProvider = { id: '00000000-0000-4000-8000-000000000701', key: 'company', displayName: 'Company SSO', issuerUrl: 'https://id.example.com', clientId: 'company-client', clientSecretConfigured: true, allowedEmailDomains: ['example.com'], groupMapping: { enabled: false, claimName: '', mappings: [] }, enabled: true, callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback', updatedAt: '2026-10-28T00:00:00Z' }
   mountTemplates({ providers: [provider] })
   await screen.findByRole('button', { name: /Company SSO/ })
   expect(screen.queryByRole('button', { name: 'Apply template' })).toBeNull()
@@ -180,7 +207,7 @@ it('sends only the existing seven create fields and locks template application w
   await fillCredentials()
   await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(view.writes).toHaveLength(1))
-  expect(view.writes[0]).toEqual({ key: 'google', displayName: 'Google', issuerUrl: 'https://accounts.google.com', clientId: 'old-client', clientSecret: 'old-secret', allowedEmailDomains: ['old.example'], enabled: false })
+  expect(view.writes[0]).toEqual({ key: 'google', displayName: 'Google', issuerUrl: 'https://accounts.google.com', clientId: 'old-client', clientSecret: 'old-secret', allowedEmailDomains: ['old.example'], enabled: false, groupMapping: { enabled: false, claimName: '', mappings: [] } })
   expect(screen.getByRole('button', { name: 'Apply template' })).toHaveProperty('disabled', true)
   expect(screen.getByRole('button', { name: 'Manual / blank' })).toHaveProperty('disabled', true)
   await fireEvent.click(screen.getByRole('button', { name: 'Apply template' }))

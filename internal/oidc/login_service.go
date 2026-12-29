@@ -39,6 +39,7 @@ type IdentityClaims struct {
 	Name              string
 	PreferredUsername string
 	Nonce             string
+	Groups            []string
 }
 
 // RuntimeProvider contains one enabled provider's runtime-only configuration.
@@ -53,6 +54,8 @@ type RuntimeProvider struct {
 	TokenEndpoint         string
 	JWKSURI               string
 	AllowedEmailDomains   []string
+	GroupMapping          GroupMappingConfig
+	UpdatedAt             pgtype.Timestamptz
 }
 
 // LoginStart contains the trusted upstream location and short-lived browser correlation data.
@@ -263,6 +266,10 @@ func runtimeProviderFromRow(row sqlc.OidcProvider, secrets *SecretBox, allowInse
 	if err := json.Unmarshal(row.AllowedEmailDomains, &domains); err != nil {
 		return RuntimeProvider{}, ErrRuntimeUnavailable
 	}
+	groupMapping, err := decodeGroupMapping(row.GroupMapping)
+	if err != nil {
+		return RuntimeProvider{}, ErrRuntimeUnavailable
+	}
 	normalized, err := normalizeProviderInput(providerInput{
 		Key: row.Key, DisplayName: row.DisplayName, IssuerURL: row.IssuerUrl,
 		ClientID: row.ClientID, AllowedEmailDomains: domains,
@@ -285,6 +292,8 @@ func runtimeProviderFromRow(row sqlc.OidcProvider, secrets *SecretBox, allowInse
 		ID: row.ID, Key: normalized.Key, DisplayName: normalized.DisplayName, IssuerURL: normalized.IssuerURL,
 		ClientID: normalized.ClientID, ClientSecret: string(secret), AuthorizationEndpoint: row.AuthorizationEndpoint,
 		TokenEndpoint: row.TokenEndpoint, JWKSURI: row.JwksUri, AllowedEmailDomains: normalized.AllowedEmailDomains,
+		GroupMapping: groupMapping,
+		UpdatedAt:    row.UpdatedAt,
 	}, nil
 }
 

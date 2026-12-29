@@ -55,6 +55,29 @@ func (q *Queries) CreateExternalIdentity(ctx context.Context, arg CreateExternal
 	return err
 }
 
+const createOIDCIdentityGroupMembership = `-- name: CreateOIDCIdentityGroupMembership :execrows
+insert into oidc_identity_group_membership (provider_id, subject, user_group_id)
+select $1, $2, user_group.id
+from user_group
+join oidc_provider_group_mapping_target target on target.user_group_id = user_group.id
+where user_group.key = $3::text
+    and not user_group.builtin and target.provider_id = $1
+`
+
+type CreateOIDCIdentityGroupMembershipParams struct {
+	ProviderID pgtype.UUID `json:"provider_id"`
+	Subject    string      `json:"subject"`
+	GroupKey   string      `json:"group_key"`
+}
+
+func (q *Queries) CreateOIDCIdentityGroupMembership(ctx context.Context, arg CreateOIDCIdentityGroupMembershipParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createOIDCIdentityGroupMembership, arg.ProviderID, arg.Subject, arg.GroupKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createOIDCLoginAttempt = `-- name: CreateOIDCLoginAttempt :exec
 insert into oidc_login_attempt (
     state_hash,
@@ -112,6 +135,7 @@ insert into oidc_provider (
     token_endpoint,
     jwks_uri,
     allowed_email_domains,
+    group_mapping,
     enabled,
     created_at,
     updated_at
@@ -126,11 +150,12 @@ insert into oidc_provider (
     $8,
     $9,
     $10,
-    $11,
+    coalesce($11::jsonb, '{"enabled":false,"claimName":"","mappings":[]}'::jsonb),
+    $12,
     clock_timestamp(),
     clock_timestamp()
 )
-returning id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+returning id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 `
 
 type CreateOIDCProviderParams struct {
@@ -144,6 +169,7 @@ type CreateOIDCProviderParams struct {
 	TokenEndpoint          string      `json:"token_endpoint"`
 	JwksUri                string      `json:"jwks_uri"`
 	AllowedEmailDomains    []byte      `json:"allowed_email_domains"`
+	GroupMapping           []byte      `json:"group_mapping"`
 	Enabled                bool        `json:"enabled"`
 }
 
@@ -159,6 +185,7 @@ func (q *Queries) CreateOIDCProvider(ctx context.Context, arg CreateOIDCProvider
 		arg.TokenEndpoint,
 		arg.JwksUri,
 		arg.AllowedEmailDomains,
+		arg.GroupMapping,
 		arg.Enabled,
 	)
 	var i OidcProvider
@@ -177,6 +204,7 @@ func (q *Queries) CreateOIDCProvider(ctx context.Context, arg CreateOIDCProvider
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.GroupMapping,
 	)
 	return i, err
 }
@@ -242,8 +270,26 @@ func (q *Queries) DeleteExpiredOIDCLoginAttempts(ctx context.Context, batchSize 
 	return result.RowsAffected(), nil
 }
 
+const deleteOIDCIdentityGroupMembershipsForIdentity = `-- name: DeleteOIDCIdentityGroupMembershipsForIdentity :execrows
+delete from oidc_identity_group_membership
+where provider_id = $1 and subject = $2
+`
+
+type DeleteOIDCIdentityGroupMembershipsForIdentityParams struct {
+	ProviderID pgtype.UUID `json:"provider_id"`
+	Subject    string      `json:"subject"`
+}
+
+func (q *Queries) DeleteOIDCIdentityGroupMembershipsForIdentity(ctx context.Context, arg DeleteOIDCIdentityGroupMembershipsForIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOIDCIdentityGroupMembershipsForIdentity, arg.ProviderID, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getEnabledOIDCProviderByKey = `-- name: GetEnabledOIDCProviderByKey :one
-select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 from oidc_provider
 where key = $1 and enabled and deleted_at is null
 `
@@ -266,6 +312,36 @@ func (q *Queries) GetEnabledOIDCProviderByKey(ctx context.Context, key string) (
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.GroupMapping,
+	)
+	return i, err
+}
+
+const getEnabledOIDCProviderForUpdateByKey = `-- name: GetEnabledOIDCProviderForUpdateByKey :one
+select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping from oidc_provider
+where key = $1 and enabled and deleted_at is null
+for update
+`
+
+func (q *Queries) GetEnabledOIDCProviderForUpdateByKey(ctx context.Context, key string) (OidcProvider, error) {
+	row := q.db.QueryRow(ctx, getEnabledOIDCProviderForUpdateByKey, key)
+	var i OidcProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.DisplayName,
+		&i.IssuerUrl,
+		&i.ClientID,
+		&i.ClientSecretCiphertext,
+		&i.AuthorizationEndpoint,
+		&i.TokenEndpoint,
+		&i.JwksUri,
+		&i.AllowedEmailDomains,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.GroupMapping,
 	)
 	return i, err
 }
@@ -316,7 +392,7 @@ func (q *Queries) GetExternalIdentityUser(ctx context.Context, arg GetExternalId
 }
 
 const getOIDCProviderByID = `-- name: GetOIDCProviderByID :one
-select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 from oidc_provider
 where id = $1 and deleted_at is null
 `
@@ -339,12 +415,13 @@ func (q *Queries) GetOIDCProviderByID(ctx context.Context, id pgtype.UUID) (Oidc
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.GroupMapping,
 	)
 	return i, err
 }
 
 const listEnabledOIDCProviderRuntime = `-- name: ListEnabledOIDCProviderRuntime :many
-select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 from oidc_provider
 where enabled and deleted_at is null
 order by key
@@ -374,6 +451,7 @@ func (q *Queries) ListEnabledOIDCProviderRuntime(ctx context.Context) ([]OidcPro
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.GroupMapping,
 		); err != nil {
 			return nil, err
 		}
@@ -418,7 +496,7 @@ func (q *Queries) ListEnabledOIDCProviders(ctx context.Context) ([]ListEnabledOI
 }
 
 const listOIDCProviders = `-- name: ListOIDCProviders :many
-select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+select id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 from oidc_provider
 where deleted_at is null
 order by display_name, key
@@ -448,6 +526,7 @@ func (q *Queries) ListOIDCProviders(ctx context.Context) ([]OidcProvider, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.GroupMapping,
 		); err != nil {
 			return nil, err
 		}
@@ -471,12 +550,13 @@ func (q *Queries) LockExternalIdentityKey(ctx context.Context, hashtextextended 
 const softDeleteOIDCProvider = `-- name: SoftDeleteOIDCProvider :one
 update oidc_provider
 set enabled = false,
+    group_mapping = '{"enabled":false,"claimName":"","mappings":[]}'::jsonb,
     deleted_at = clock_timestamp(),
     updated_at = clock_timestamp()
 where id = $1
   and updated_at = $2
   and deleted_at is null
-returning id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+returning id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 `
 
 type SoftDeleteOIDCProviderParams struct {
@@ -502,6 +582,7 @@ func (q *Queries) SoftDeleteOIDCProvider(ctx context.Context, arg SoftDeleteOIDC
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.GroupMapping,
 	)
 	return i, err
 }
@@ -532,10 +613,11 @@ set display_name = $1,
     token_endpoint = $6,
     jwks_uri = $7,
     allowed_email_domains = $8,
-    enabled = $9,
+    group_mapping = coalesce($9::jsonb, '{"enabled":false,"claimName":"","mappings":[]}'::jsonb),
+    enabled = $10,
     updated_at = clock_timestamp()
-where id = $10
-  and updated_at = $11
+where id = $11
+  and updated_at = $12
   and deleted_at is null
   and (
     (issuer_url = $2 and client_id = $3)
@@ -545,7 +627,7 @@ where id = $10
       where external_identity.provider_id = oidc_provider.id
     )
   )
-returning id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at
+returning id, key, display_name, issuer_url, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, jwks_uri, allowed_email_domains, enabled, created_at, updated_at, deleted_at, group_mapping
 `
 
 type UpdateOIDCProviderParams struct {
@@ -557,6 +639,7 @@ type UpdateOIDCProviderParams struct {
 	TokenEndpoint          string             `json:"token_endpoint"`
 	JwksUri                string             `json:"jwks_uri"`
 	AllowedEmailDomains    []byte             `json:"allowed_email_domains"`
+	GroupMapping           []byte             `json:"group_mapping"`
 	Enabled                bool               `json:"enabled"`
 	ID                     pgtype.UUID        `json:"id"`
 	ExpectedUpdatedAt      pgtype.Timestamptz `json:"expected_updated_at"`
@@ -572,6 +655,7 @@ func (q *Queries) UpdateOIDCProvider(ctx context.Context, arg UpdateOIDCProvider
 		arg.TokenEndpoint,
 		arg.JwksUri,
 		arg.AllowedEmailDomains,
+		arg.GroupMapping,
 		arg.Enabled,
 		arg.ID,
 		arg.ExpectedUpdatedAt,
@@ -592,6 +676,34 @@ func (q *Queries) UpdateOIDCProvider(ctx context.Context, arg UpdateOIDCProvider
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.GroupMapping,
 	)
 	return i, err
+}
+
+const validateOIDCGroupMappingTargets = `-- name: ValidateOIDCGroupMappingTargets :one
+with requested as materialized (
+    select distinct unnest($1::text[]) as key
+), targets as materialized (
+    select user_group.key, user_group.builtin, user_group.permissions
+    from user_group
+    join requested on requested.key = user_group.key
+    order by user_group.key for share
+)
+select count(*) = (select count(*) from requested)
+    and coalesce(bool_and(not builtin
+        and key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and key <> '00000000-0000-0000-0000-000000000000'
+        and jsonb_typeof(permissions) = 'array'
+        and not permissions ?| array['domain:manage','system:manage','admin:access',
+            'statistics:read_all','statistics:export_visits','audit:read','audit:export',
+            'short_link:read_all','short_link:update_all','short_link:delete_all']), true)::boolean as valid
+from targets
+`
+
+func (q *Queries) ValidateOIDCGroupMappingTargets(ctx context.Context, groupKeys []string) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, validateOIDCGroupMappingTargets, groupKeys)
+	var valid pgtype.Bool
+	err := row.Scan(&valid)
+	return valid, err
 }

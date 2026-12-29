@@ -13,6 +13,8 @@ var (
 	ErrUserGroupNameConflict = errors.New("user group name already exists")
 	// ErrUserGroupHasMembers indicates a custom group still has account references.
 	ErrUserGroupHasMembers = errors.New("user group still has members")
+	// ErrUserGroupOIDCReference indicates a configured provider still references the group.
+	ErrUserGroupOIDCReference = errors.New("user group is referenced by OIDC mapping")
 	// ErrProtectedGroup indicates that an immutable built-in group was targeted by custom CRUD.
 	ErrProtectedGroup = errors.New("built-in user group is protected")
 	// ErrPermissionConflict indicates an optimistic concurrency conflict.

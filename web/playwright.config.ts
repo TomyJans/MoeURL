@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { resolve } from 'node:path'
 import { chromium, defineConfig, devices } from '@playwright/test'
 
-import { e2eOIDCPort } from './e2e/support'
+import { e2eEnvironments, e2eHost } from './e2e/support'
 import { loadBuildSource } from './scripts/build-version.mjs'
 
 type BrowserChannel = 'chrome' | 'msedge'
@@ -12,15 +12,11 @@ type BrowserCandidate = {
   paths: string[]
 }
 
-const e2ePort = process.env.MOEURL_E2E_PORT ?? '8080'
-const e2ePostgresPassword = process.env.MOEURL_E2E_POSTGRES_PASSWORD ?? randomBytes(32).toString('hex')
-const e2eDatabaseURL = `postgres://moeurl:${encodeURIComponent(e2ePostgresPassword)}@postgres:5432/moeurl?sslmode=disable`
-const baseURL = `http://127.0.0.1:${e2ePort}`
-const oidcEncryptionKey = randomBytes(32).toString('base64')
-const composeProjectName = resolveE2EComposeProjectName(process.env.MOEURL_E2E_COMPOSE_PROJECT, e2ePort)
-// Test workers inherit the runner environment, not webServer.env. Expose the same
-// isolated project identity so E2E-only database probes can verify their target.
-process.env.MOEURL_E2E_COMPOSE_PROJECT = composeProjectName
+const baseURL = `http://${e2eHost}`
+const projectRoot = resolveE2EComposeProjectName(process.env.MOEURL_E2E_COMPOSE_PROJECT, e2eEnvironments[0]!.port)
+const composeProjectNames = e2eEnvironments.map((_, index) =>
+  e2eEnvironments.length === 1 ? projectRoot : `${projectRoot}-w${index}`,
+)
 const browserChannel = process.env.MOEURL_E2E_BROWSER_CHANNEL?.trim() || detectFallbackBrowserChannel()
 const skipDockerCompose = shouldSkipDockerCompose()
 const buildSource = loadBuildSource(resolve(process.cwd(), '..'))
@@ -82,24 +78,11 @@ export function detectFallbackBrowserChannel(
   return candidates.find(({ paths }) => paths.some((path) => executableExists(path)))?.channel
 }
 
-export default defineConfig({
-  testDir: './e2e',
-  globalTeardown: './e2e/compose-teardown.ts',
-  metadata: {
-    e2eComposeProjectName: composeProjectName,
-    e2eSkipDockerCompose: skipDockerCompose,
-  },
-  timeout: 60_000,
-  // The disposable Compose database is shared, including tests that change built-in user-group permissions.
-  workers: 1,
-  expect: {
-    timeout: 10_000,
-  },
-  use: {
-    baseURL,
-    trace: 'on-first-retry',
-  },
-  webServer: skipDockerCompose
+const servers = e2eEnvironments.map(({ baseURL, port, oidcPort }, index) => {
+  const e2ePostgresPassword = process.env.MOEURL_E2E_POSTGRES_PASSWORD ?? randomBytes(32).toString('hex')
+  const e2eDatabaseURL = `postgres://moeurl:${encodeURIComponent(e2ePostgresPassword)}@postgres:5432/moeurl?sslmode=disable`
+  const oidcEncryptionKey = randomBytes(32).toString('base64')
+  return skipDockerCompose
     ? {
         // This no-op Node process cannot satisfy the health check; Playwright waits for an existing backend and times out if absent.
         command: 'node -e "setInterval(() => {}, 1 << 30)"',
@@ -109,16 +92,16 @@ export default defineConfig({
       }
     : {
         command:
-          'node -e "const { execFileSync } = require(\'node:child_process\'); const project = process.env.MOEURL_E2E_COMPOSE_PROJECT; const args = [\'compose\', \'-p\', project, \'-f\', \'docker-compose.yml\', \'-f\', \'docker-compose.e2e.yml\']; execFileSync(\'docker\', [...args, \'down\', \'-v\'], { stdio: \'inherit\' }); execFileSync(\'docker\', [...args, \'up\', \'--build\'], { stdio: \'inherit\' });"',
+          'node -e "const { execFileSync } = require(\'node:child_process\'); const project = process.env.MOEURL_E2E_COMPOSE_PROJECT; const args = [\'compose\', \'-p\', project, \'-f\', \'docker-compose.yml\', \'-f\', \'docker-compose.e2e.yml\']; execFileSync(\'docker\', [...args, \'down\', \'-v\'], { stdio: \'inherit\' }); execFileSync(\'docker\', [...args, \'up\', process.env.MOEURL_E2E_APP_IMAGE ? \'--no-build\' : \'--build\'], { stdio: \'inherit\' });"',
         cwd: '..',
         env: {
-          MOEURL_E2E_COMPOSE_PROJECT: composeProjectName,
+          MOEURL_E2E_COMPOSE_PROJECT: composeProjectNames[index]!,
           MOEURL_ENV: 'development',
           MOEURL_ANALYTICS_COUNTRY_HEADER: 'X-MoeURL-E2E-Country',
-          MOEURL_HTTP_PORT: e2ePort,
+          MOEURL_HTTP_PORT: port,
           MOEURL_POSTGRES_PASSWORD: e2ePostgresPassword,
           MOEURL_DATABASE_URL: e2eDatabaseURL,
-          MOEURL_E2E_OIDC_PORT: e2eOIDCPort,
+          MOEURL_E2E_OIDC_PORT: oidcPort,
           MOEURL_PUBLIC_BASE_URL: baseURL,
           MOEURL_OIDC_ENCRYPTION_KEY: oidcEncryptionKey,
           MOEURL_BUILD_COMMIT: buildSource.commit,
@@ -127,7 +110,26 @@ export default defineConfig({
         reuseExistingServer: false,
         timeout: 600_000,
         url: `${baseURL}/api/v1/health`,
-      },
+      }
+})
+
+export default defineConfig({
+  testDir: './e2e',
+  globalTeardown: './e2e/compose-teardown.ts',
+  metadata: {
+    e2eComposeProjectNames: composeProjectNames,
+    e2eSkipDockerCompose: skipDockerCompose,
+  },
+  timeout: 60_000,
+  workers: e2eEnvironments.length,
+  expect: {
+    timeout: 10_000,
+  },
+  use: {
+    baseURL,
+    trace: 'on-first-retry',
+  },
+  webServer: servers.length === 1 ? servers[0] : servers,
   projects: [
     {
       name: 'setup',

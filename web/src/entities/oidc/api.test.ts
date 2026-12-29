@@ -53,29 +53,37 @@ describe('OIDC API', () => {
 
   it('uses the versioned administrator endpoints and parses secret-free providers', async () => {
     vi.mocked(apiGet).mockResolvedValue({ code: 0, message: 'OK', meta: {}, data: { providers: [provider] } })
-    await expect(listOIDCProviders()).resolves.toEqual({ providers: [provider] })
+    const providerWithDefaults = { ...provider, groupMapping: { enabled: false, claimName: '', mappings: [] } }
+    await expect(listOIDCProviders()).resolves.toEqual({ providers: [providerWithDefaults] })
     expect(apiGet).toHaveBeenLastCalledWith('/admin/oidc/provider/list')
 
     const createInput = {
       key: 'company', displayName: 'Company SSO', issuerUrl: 'https://id.example.com', clientId: 'moeurl',
       clientSecret: 'secret', allowedEmailDomains: ['example.com'], enabled: true,
     }
-    vi.mocked(apiPost).mockResolvedValue({ code: 0, message: 'OK', meta: {}, data: { provider } })
-    await expect(createOIDCProvider(createInput)).resolves.toEqual({ provider })
-    expect(apiPost).toHaveBeenLastCalledWith('/admin/oidc/provider/create', createInput)
+    const mappedProvider = { ...provider, groupMapping: { enabled: true, claimName: 'groups', mappings: [{ externalValue: 'Engineering', groupKey: '00000000-0000-4000-8000-000000000951' }] } }
+    const mappedCreateInput = { ...createInput, groupMapping: mappedProvider.groupMapping }
+    vi.mocked(apiPost).mockResolvedValue({ code: 0, message: 'OK', meta: {}, data: { provider: mappedProvider } })
+    await expect(createOIDCProvider(mappedCreateInput)).resolves.toEqual({ provider: mappedProvider })
+    expect(apiPost).toHaveBeenLastCalledWith('/admin/oidc/provider/create', mappedCreateInput)
 
     const updateInput = {
       id: provider.id, displayName: provider.displayName, issuerUrl: provider.issuerUrl, clientId: provider.clientId,
       clientSecret: { mode: 'preserve' as const }, allowedEmailDomains: provider.allowedEmailDomains,
-      enabled: false, expectedUpdatedAt: provider.updatedAt,
+      enabled: false, expectedUpdatedAt: provider.updatedAt, groupMapping: mappedProvider.groupMapping,
     }
-    await expect(updateOIDCProvider(updateInput)).resolves.toEqual({ provider })
+    await expect(updateOIDCProvider(updateInput)).resolves.toEqual({ provider: mappedProvider })
     expect(apiPost).toHaveBeenLastCalledWith('/admin/oidc/provider/update', updateInput)
 
     const deleteInput = { id: provider.id, expectedUpdatedAt: provider.updatedAt }
     vi.mocked(apiPost).mockResolvedValue({ code: 0, message: 'OK', meta: {}, data: { deleted: true } })
     await expect(deleteOIDCProvider(deleteInput)).resolves.toBeUndefined()
     expect(apiPost).toHaveBeenLastCalledWith('/admin/oidc/provider/delete', deleteInput)
+  })
+
+  it('rejects malformed provider mapping responses without exposing their values', async () => {
+    vi.mocked(apiGet).mockResolvedValue({ code: 0, message: 'OK', meta: {}, data: { providers: [{ ...provider, groupMapping: { enabled: true, claimName: 'groups', mappings: [{ externalValue: 'x', groupKey: 'admin' }] } }] } })
+    await expect(listOIDCProviders()).rejects.toBeTruthy()
   })
 
   it('rejects malformed provider management responses', async () => {

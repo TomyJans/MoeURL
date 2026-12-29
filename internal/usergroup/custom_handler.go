@@ -108,6 +108,8 @@ func (h *CustomHandler) writeError(w http.ResponseWriter, r *http.Request, err e
 		code, message = CodeUserGroupNameConflict, "User group name already exists"
 	case errors.Is(err, ErrUserGroupHasMembers):
 		code, message = CodeUserGroupHasMembers, "User group still has members"
+	case errors.Is(err, ErrUserGroupOIDCReference):
+		code, message = CodeUserGroupOIDCReference, "User group is referenced by OIDC mapping"
 	case errors.Is(err, ErrProtectedGroup):
 		code, message = CodeProtectedGroup, "Built-in user groups cannot be changed"
 	default:

@@ -16,7 +16,9 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "vue-tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e-routing": "node --test scripts/e2e-worker-routing.runtime.mjs",
+    "test:e2e-cleanup": "node --test scripts/e2e-oidc-cleanup.runtime.mjs"
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.108.9",

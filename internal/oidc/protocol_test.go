@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -113,7 +114,7 @@ func TestStandardProtocolVerifiesSignedIDTokenClaims(t *testing.T) {
 			raw, signErr := jwt.Signed(signer).Claims(map[string]any{
 				"iss": server.URL, "aud": "client-id", "sub": "subject", "exp": time.Now().Add(time.Hour).Unix(),
 				"iat": time.Now().Add(-time.Minute).Unix(), "nonce": "nonce", "email": "person@example.com",
-				"email_verified": true, "name": "Person",
+				"email_verified": true, "name": "Person", "groups": []string{"Support", "staff", "Support"},
 			}).Serialize()
 			if signErr != nil {
 				t.Fatalf("sign ID token: %v", signErr)
@@ -131,11 +132,12 @@ func TestStandardProtocolVerifiesSignedIDTokenClaims(t *testing.T) {
 
 	claims, err := NewStandardProtocol(server.Client()).ExchangeAndVerify(t.Context(), RuntimeProvider{
 		IssuerURL: server.URL, ClientID: "client-id", ClientSecret: "secret", TokenEndpoint: server.URL + "/token", JWKSURI: server.URL + "/jwks",
+		GroupMapping: GroupMappingConfig{Enabled: true, ClaimName: "groups"},
 	}, "https://links.example.com/callback", "code", "verifier")
 	if err != nil {
 		t.Fatalf("exchange signed ID token: %v", err)
 	}
-	if claims.Subject != "subject" || claims.Email != "person@example.com" || !claims.EmailVerified || claims.Nonce != "nonce" {
+	if claims.Subject != "subject" || claims.Email != "person@example.com" || !claims.EmailVerified || claims.Nonce != "nonce" || !reflect.DeepEqual(claims.Groups, []string{"Support", "staff"}) {
 		t.Fatalf("verified claims = %#v", claims)
 	}
 }
@@ -306,8 +308,28 @@ func TestStandardProtocolCachesRemoteKeySets(t *testing.T) {
 	}
 }
 
+func TestStandardProtocolRequiresConfiguredTopLevelGroupClaim(t *testing.T) {
+	config := GroupMappingConfig{Enabled: true, ClaimName: "groups"}
+	for _, claims := range []map[string]any{
+		{"nested": map[string]any{"groups": "staff"}},
+		{"groups": []any{"staff", false}},
+	} {
+		if err := exchangeProtocolTokenWithMapping(t, claims, config); !errors.Is(err, ErrLoginFailed) {
+			t.Fatalf("missing or malformed top-level claim: %v", err)
+		}
+	}
+	if err := exchangeProtocolTokenWithMapping(t, map[string]any{"groups": "staff"}, config); err != nil {
+		t.Fatalf("valid top-level claim rejected: %v", err)
+	}
+}
+
 // exchangeProtocolTokenWithClaims signs one otherwise valid token with selected audience claims.
 func exchangeProtocolTokenWithClaims(t *testing.T, overrides map[string]any) error {
+	t.Helper()
+	return exchangeProtocolTokenWithMapping(t, overrides, GroupMappingConfig{})
+}
+
+func exchangeProtocolTokenWithMapping(t *testing.T, overrides map[string]any, mapping GroupMappingConfig) error {
 	t.Helper()
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -345,7 +367,8 @@ func exchangeProtocolTokenWithClaims(t *testing.T, overrides map[string]any) err
 	t.Cleanup(server.Close)
 
 	_, err = NewStandardProtocol(server.Client()).ExchangeAndVerify(t.Context(), RuntimeProvider{
-		IssuerURL: server.URL, ClientID: "client-id", ClientSecret: "secret",
+		GroupMapping: mapping,
+		IssuerURL:    server.URL, ClientID: "client-id", ClientSecret: "secret",
 		TokenEndpoint: server.URL + "/token", JWKSURI: server.URL + "/jwks",
 	}, "https://links.example.com/callback", "code", "verifier")
 	return err

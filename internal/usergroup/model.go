@@ -4,14 +4,15 @@ import "github.com/TomyJan/MoeURL/internal/permission"
 
 // UserGroup is the public representation of a built-in user group.
 type UserGroup struct {
-	Key         string   `json:"key"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Builtin     bool     `json:"builtin"`
-	Editable    bool     `json:"editable"`
-	MemberCount int64    `json:"memberCount"`
-	Permissions []string `json:"permissions"`
-	UpdatedAt   string   `json:"updatedAt"`
+	Key                       string   `json:"key"`
+	Name                      string   `json:"name"`
+	Description               string   `json:"description"`
+	Builtin                   bool     `json:"builtin"`
+	Editable                  bool     `json:"editable"`
+	MemberCount               int64    `json:"memberCount"`
+	OIDCMappingReferenceCount int64    `json:"oidcMappingReferenceCount"`
+	Permissions               []string `json:"permissions"`
+	UpdatedAt                 string   `json:"updatedAt"`
 }
 
 // ListResult contains built-in groups and the stable permission catalog.

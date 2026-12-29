@@ -159,7 +159,7 @@ select
     user_group.permissions,
     coalesce((
         select jsonb_agg(supplemental_group.key order by supplemental_group.key)
-        from app_user_group_membership as membership
+        from app_user_effective_supplemental_group as membership
         join user_group as supplemental_group on supplemental_group.id = membership.user_group_id
         where membership.user_id = app_user.id
     ), '[]'::jsonb)::text as supplemental_groups

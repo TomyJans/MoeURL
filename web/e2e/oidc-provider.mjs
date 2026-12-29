@@ -17,6 +17,7 @@ const codes = new Map()
 const identities = {
   'moeurl-allowed': { sub: 'allowed-subject', email: 'person@example.com', email_verified: true, name: 'OIDC Person' },
   'moeurl-denied': { sub: 'denied-subject', email: 'person@outside.test', email_verified: true, name: 'Denied Person' },
+  'moeurl-group-mapped': { sub: 'group-mapped-subject', email: 'group-mapped@example.com', email_verified: true, name: 'Mapped OIDC Person', groups: ['e2e-support', 'unmapped-value', 'e2e-support'] },
 }
 
 createServer(async (request, response) => {
@@ -46,8 +47,14 @@ createServer(async (request, response) => {
     if (!identities[clientID] || !redirectURI || !state || !nonce || !codeChallenge || !url.searchParams.get('scope')?.split(/\s+/).includes('openid') || url.searchParams.get('response_type') !== 'code' || url.searchParams.get('code_challenge_method') !== 'S256') {
       return json(response, 400, { error: 'invalid_request' })
     }
+    const identity = { ...identities[clientID] }
+    if (clientID === 'moeurl-group-mapped') {
+      const groupClaim = request.headers.cookie?.split(/;\s*/).find(cookie => cookie.startsWith('moeurl_e2e_group_claim='))?.split('=')[1]
+      if (groupClaim === 'unknown') identity.groups = ['unmapped-value']
+      if (groupClaim === 'missing') delete identity.groups
+    }
     const code = randomBytes(24).toString('base64url')
-    codes.set(code, { clientID, codeChallenge, nonce, redirectURI, expiresAt: Date.now() + 60_000 })
+    codes.set(code, { clientID, codeChallenge, identity, nonce, redirectURI, expiresAt: Date.now() + 60_000 })
     const callback = new URL(redirectURI)
     callback.searchParams.set('code', code)
     callback.searchParams.set('state', state)
@@ -72,7 +79,7 @@ createServer(async (request, response) => {
       exp: now + 300,
       iat: now,
       nonce: attempt.nonce,
-      ...identities[attempt.clientID],
+      ...attempt.identity,
     })
     return json(response, 200, { access_token: 'opaque-e2e-token', token_type: 'Bearer', expires_in: 300, id_token: idToken })
   }

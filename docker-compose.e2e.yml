@@ -1,5 +1,7 @@
 services:
   app:
+    image: ${MOEURL_E2E_APP_IMAGE:-${COMPOSE_PROJECT_NAME}-app}
+    pull_policy: never
     environment:
       MOEURL_PUBLIC_BASE_URL: ${MOEURL_PUBLIC_BASE_URL:?required}
       MOEURL_OIDC_ENCRYPTION_KEY: ${MOEURL_OIDC_ENCRYPTION_KEY:?required}

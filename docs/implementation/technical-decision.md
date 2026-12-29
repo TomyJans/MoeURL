@@ -681,7 +681,9 @@ Docker 可用性探测采用轻量的服务端版本接口，并给予独立的 
 - Vue Testing Library：组件测试。
 - Playwright：端到端测试。
 
-Playwright 通过独立的 `setup` project 先完成一次初始化 UI 流程，再让业务 spec 并行执行；需要共享状态的受保护访问 spec 在文件内显式串行。
+CI 在一个 E2E 任务中启动一次 Playwright，以 4 个 worker 按文件并行运行。登录策略和内置组权限会改变全站状态，因此各 worker 按稳定的 `parallelIndex` 分配独立的应用、OIDC 服务和 PostgreSQL 数据库。CI 复用同一应用镜像，运行时分别注入各自的公开地址。独立的 `setup` project 先初始化所有环境，需要共享状态的受保护访问 spec 在文件内显式串行。
+
+E2E job 在构建业务镜像前运行独立的 Node.js 运行时回归。`pnpm test:e2e-routing` 使用真实 Playwright controller 与浏览器验证 worker 地址隔离和受控替换；`pnpm test:e2e-cleanup` 验证独立 fixture teardown 在测试体超时或资源清理失败时恢复共享权限。这两个命令与普通 Vitest、前端 coverage 分别执行。
 
 Playwright 默认使用隔离的 Docker Compose 环境。仅当 Docker Desktop 或外部镜像仓库不可用，且已保留原始失败证据时，才允许改用干净数据库、当前 Go 实现和当前前端产物运行同一套浏览器断言；回退不得掩盖应用构建、迁移或启动错误。
 
@@ -765,3 +767,11 @@ SQLite 对个人部署友好，但 MoeURL 后续会涉及访问事件、统计�
 - [v0.0.1 验收清单](v0.0.1-acceptance.md)
 
 如后续调整核心技术栈，应先更新本文档，再同步更新相关实施文档。
+
+## v0.95.0 OIDC 自动组映射决策
+
+OIDC Provider 的组映射配置保存在 oidc_provider.group_mapping JSONB 中。配置只允许规范化后的自定义用户组 UUID，禁止内置组、空值、重复外部值和不受限制的字符串。callback 仅在 Provider 启用映射时解析已验证 ID Token 的顶层 claim，接受单个非空字符串或字符串数组，并在同一身份事务内按 Provider／subject 来源删除和重建自动补充组关系。
+
+身份 Resolver 在读取最终权限时合并手动成员关系与自动映射关系，自动关系按来源隔离，重复登录会以当前 claim 快照同步。Provider 管理 API 使用现有 updated_at 乐观并发，保存、移除和冲突均由真实 API 与中英文 Vuetify 管理界面表达。
+
+管理用户列表按手工与 OIDC 两类来源展示。原 `supplementalGroups` 及其完整集合替换语义保持不变，`oidcSupplementalGroups` 仅提供有效来源的去重组摘要，不包含外部身份或声明。配置引用另由 `oidcMappingReferenceCount` 表达，包含停用来源，避免将有效成员数误作可删除依据。现有组锁和 CAS 后拒绝仍被配置引用的空组删除，以业务码 `300207` 供页面解释并刷新目录，最终 SQL 条件和 FK 继续保护并发写入。

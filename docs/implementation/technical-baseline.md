@@ -1092,9 +1092,13 @@ cd web && pnpm test:e2e
 
 v0.2.0 将新增的短链创建、访问配置和二维码组件纳入覆盖率门禁。v0.3.0 还将密码设置、公开解锁和密码页纳入覆盖率门禁；v0.4.0 继续将确认模式权限矩阵、公开预览契约和确认页状态纳入门禁。v0.5.0 已将权限目录、预设、独立草稿、保护规则、冲突恢复和用户组管理页面纳入门禁。测试必须验证敏感数据不泄露、错误/限流/成功状态、授权失效、确认页不自动跳转和权限更新即时生效，不允许只断言 mock 调用次数。
 
-Playwright E2E 默认通过 `web/playwright.config.ts` 启动 Docker Compose 测试环境。E2E 必须使用独立的 Compose project name，默认名称由 `MOEURL_E2E_PORT` 和每次配置加载时生成的随机后缀组成，也可通过 `MOEURL_E2E_COMPOSE_PROJECT` 显式指定；最终名称必须使用带非空后缀的 `moeurl-e2e-` 保留前缀，生产和日常开发 project 不得使用该命名空间。E2E 通过 `MOEURL_E2E_PORT` 隔离应用宿主端口，并为内部 PostgreSQL 生成本次运行专用密码；默认 Compose 不再映射 PostgreSQL 宿主端口。E2E 显式以 `MOEURL_ENV=development` 运行测试应用，避免本地 HTTP 流程受 Secure Cookie 影响。全局 teardown 只接受该保留前缀并对本次 project 执行 `down -v --remove-orphans`；不得清理日常生产或开发数据库卷。
+Playwright E2E 默认通过 `web/playwright.config.ts` 启动 Docker Compose 测试环境。E2E 必须使用独立的 Compose project name，默认名称由 `MOEURL_E2E_PORT` 和每次配置加载时生成的随机后缀组成，也可通过 `MOEURL_E2E_COMPOSE_PROJECT` 显式指定；最终名称必须使用带非空后缀的 `moeurl-e2e-` 保留前缀，生产和日常开发 project 不得使用该命名空间。E2E 通过 `MOEURL_E2E_PORT` 隔离应用宿主端口，并为内部 PostgreSQL 生成本次运行专用密码；默认 Compose 不再映射 PostgreSQL 宿主端口。E2E 显式以 `MOEURL_ENV=development` 运行测试应用，避免本地 HTTP 流程受 Secure Cookie 影响。全局 teardown 只接受该保留前缀并逐一对本次运行的项目执行 `down -v`；不得清理日常生产或开发数据库卷。
 
-初始化 UI 流程由 `web/e2e/initialize.setup.ts` 的 Playwright `setup` project 先执行；业务 spec 依赖该 project 后可并行运行，受保护访问 spec 仍在文件内显式串行。
+CI 的单个 E2E 任务只构建一次应用镜像，通过 `MOEURL_E2E_APP_IMAGE` 复用，并以 `MOEURL_E2E_WORKERS=4` 执行一次 `pnpm test:e2e --workers=4`。本地默认 1 个 worker，可设置 1 至 4。并发时按 Playwright 的 `parallelIndex` 给项目名追加 `-w0` 至 `-w3`，应用与 OIDC 的起始端口分别加同一索引。端口范围不得重叠或越界。各项目独立持有 PostgreSQL 卷和 OIDC 服务，重试时仍使用原并行槽位。使用外部服务时须自行提供对应数量的独立应用和数据库。
+
+同一个 E2E job 先执行 `pnpm test:e2e-routing` 和 `pnpm test:e2e-cleanup`。前者验证真实 controller、浏览器与 API fixture 的四槽位地址和受控 worker 替换，后者验证测试体超时及独立清理失败后的权限恢复。两者使用独立的 `node:test` 入口，普通 Vitest 与前端 coverage 保持各自的运行要求。会修改共享权限的 OIDC 场景通过独立 API 会话和单独 45 秒 teardown 预算恢复权限，并分别清理每项已登记资源。
+
+`web/e2e/initialize.setup.ts` 在一个 setup 用例中用独立浏览器上下文并行初始化各环境。业务 spec 等待初始化完成后按文件并行，受保护访问 spec 仍在文件内显式串行。数据库核验从运行配置按 `parallelIndex` 选择项目，并继续校验容器标签及卷归属。
 
 当 Docker Desktop 不可用，或隔离 Compose 环境因外部镜像仓库不可用而无法拉取、构建或启动时，可先记录原始失败命令和错误，再用干净数据库、当前 Go 实现和当前 `web/dist` 启动本机服务，设置 `MOEURL_E2E_SKIP_DOCKER=1` 和对应的 `MOEURL_E2E_PORT` 执行 `pnpm test:e2e`。该回退不得用于绕过应用构建、迁移或启动错误，只跳过 Playwright 的环境拉起步骤，不跳过任何浏览器断言；执行者必须确保数据库从未初始化状态开始，并在验收记录中写明 Docker 状态、端口、环境变量和完整命令。
 
@@ -1205,3 +1209,11 @@ OIDC 运行时配置成对出现：`MOEURL_PUBLIC_BASE_URL` 是无用户信息�
 当任务涉及新版本设计、跨模块功能开发、生产化交付，或用户要求 Agent 独立完成设计、文档、开发、测试和提交时，必须遵循 [Agent 自主交付规范](agent-delivery-guidelines.md)。
 
 该规范是通用工程工作法，不承载具体版本需求。具体版本的产品范围、功能规格、实施计划、任务清单和验收记录仍按本文档的文档分层规则分别维护。
+
+## v0.95.0 自动组映射基线
+
+v0.95.0 新增 OIDC Provider 组映射 JSONB 配置及其 SQLC 读写查询。数据库通过 migration 00052 建立自动组关系的来源约束，身份 Resolver 在现有权限并集基础上按 Provider 与外部 subject 同步自动补充组，保留手动成员关系和其他来源关系。
+
+管理用户列表保留手工 `supplementalGroups`，另以可省略的只读 `oidcSupplementalGroups` 返回有效自动组的去重 `key`／`name` 摘要。手工完整集合写入和 CAS 不变，不接收该只读字段。用户组列表及自定义组更新响应的 `oidcMappingReferenceCount` 统计所有配置目标引用，包含停用来源，与 `memberCount` 独立。有引用的空组删除返回业务码 `300207` 和 HTTP `200`。前端阻止确认删除，服务端保留组锁、CAS、删除条件和 FK，并在过期目录被拒绝时刷新，不自动重放写入。
+
+管理接口继续使用 API v1 语义路径和业务错误码，Provider 更新遵循 updated_at 乐观并发，并完整替换组映射配置；省略 `groupMapping` 会保存禁用的空配置并清空该 Provider 的自动关系。callback 使用已验证 ID Token 顶层 claim，映射关闭时不解析组 claim。真实测试覆盖 PostgreSQL migration、callback、Resolver、Provider API、管理页面保存与移除、窄屏布局、未知 claim 值允许登录并清空当前身份来源旧授权，以及缺失 claim 等异常输入拒绝登录的路径。

@@ -97,8 +97,10 @@ type UserSummary struct {
 	Nickname           string            `json:"nickname"`
 	Group              string            `json:"group"`
 	SupplementalGroups []GroupMembership `json:"supplementalGroups"`
-	Status             string            `json:"status"`
-	Builtin            bool              `json:"builtin"`
-	CreatedAt          string            `json:"createdAt"`
-	UpdatedAt          string            `json:"updatedAt"`
+	// OIDCSupplementalGroups is a read-only source summary returned by the admin list.
+	OIDCSupplementalGroups []GroupMembership `json:"oidcSupplementalGroups,omitempty"`
+	Status                 string            `json:"status"`
+	Builtin                bool              `json:"builtin"`
+	CreatedAt              string            `json:"createdAt"`
+	UpdatedAt              string            `json:"updatedAt"`
 }

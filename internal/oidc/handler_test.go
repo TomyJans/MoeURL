@@ -146,8 +146,8 @@ func TestHandlerDecodesProviderManagementRequests(t *testing.T) {
 		call  string
 		serve func(http.ResponseWriter, *http.Request)
 	}{
-		{name: "create", path: "/create", body: `{"key":"company","displayName":"Company","issuerUrl":"https://id.example.com","clientId":"client","clientSecret":"secret","allowedEmailDomains":["example.com"],"enabled":true}`, call: "create", serve: handler.Create},
-		{name: "update", path: "/update", body: `{"id":"00000000-0000-0000-0000-000000000701","displayName":"Company","issuerUrl":"https://id.example.com","clientId":"client","clientSecret":{"mode":"preserve"},"allowedEmailDomains":["example.com"],"enabled":false,"expectedUpdatedAt":"2026-09-11T00:00:00Z"}`, call: "update", serve: handler.Update},
+		{name: "create", path: "/create", body: `{"key":"company","displayName":"Company","issuerUrl":"https://id.example.com","clientId":"client","clientSecret":"secret","allowedEmailDomains":["example.com"],"groupMapping":{"enabled":true,"claimName":"groups","mappings":[{"externalValue":"staff","groupKey":"00000000-0000-4000-8000-000000000701"}]},"enabled":true}`, call: "create", serve: handler.Create},
+		{name: "update", path: "/update", body: `{"id":"00000000-0000-0000-0000-000000000701","displayName":"Company","issuerUrl":"https://id.example.com","clientId":"client","clientSecret":{"mode":"preserve"},"allowedEmailDomains":["example.com"],"groupMapping":{"enabled":true,"claimName":"groups","mappings":[{"externalValue":"staff","groupKey":"00000000-0000-4000-8000-000000000701"}]},"enabled":false,"expectedUpdatedAt":"2026-09-11T00:00:00Z"}`, call: "update", serve: handler.Update},
 		{name: "delete", path: "/delete", body: `{"id":"00000000-0000-0000-0000-000000000701","expectedUpdatedAt":"2026-09-11T00:00:00Z"}`, call: "delete", serve: handler.Delete},
 	}
 	for _, test := range tests {
@@ -157,6 +157,12 @@ func TestHandlerDecodesProviderManagementRequests(t *testing.T) {
 			test.serve(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, test.path, strings.NewReader(test.body)))
 			if response.Code != http.StatusOK || len(providers.calls) != 1 || providers.calls[0] != test.call {
 				t.Fatalf("management response = status %d calls %#v body %q", response.Code, providers.calls, response.Body.String())
+			}
+			if test.call == "create" && len(providers.createInput.GroupMapping.Mappings) != 1 {
+				t.Fatalf("create group mapping = %#v", providers.createInput.GroupMapping)
+			}
+			if test.call == "update" && len(providers.updateInput.GroupMapping.Mappings) != 1 {
+				t.Fatalf("update group mapping = %#v", providers.updateInput.GroupMapping)
 			}
 		})
 	}
@@ -244,9 +250,11 @@ func (s *loginPortStub) Callback(_ context.Context, _ string, _ string, _ string
 }
 
 type providerPortStub struct {
-	methods LoginMethods
-	err     error
-	calls   []string
+	methods     LoginMethods
+	err         error
+	calls       []string
+	createInput CreateProviderInput
+	updateInput UpdateProviderInput
 }
 
 func (s *providerPortStub) Methods(context.Context) (LoginMethods, error) { return s.methods, s.err }
@@ -254,12 +262,14 @@ func (s *providerPortStub) List(context.Context, auth.CurrentUser) (ProviderList
 	s.calls = append(s.calls, "list")
 	return ProviderList{}, s.err
 }
-func (s *providerPortStub) Create(context.Context, auth.CurrentUser, CreateProviderInput) (ProviderResult, error) {
+func (s *providerPortStub) Create(_ context.Context, _ auth.CurrentUser, input CreateProviderInput) (ProviderResult, error) {
 	s.calls = append(s.calls, "create")
+	s.createInput = input
 	return ProviderResult{}, s.err
 }
-func (s *providerPortStub) Update(context.Context, auth.CurrentUser, UpdateProviderInput) (ProviderResult, error) {
+func (s *providerPortStub) Update(_ context.Context, _ auth.CurrentUser, input UpdateProviderInput) (ProviderResult, error) {
 	s.calls = append(s.calls, "update")
+	s.updateInput = input
 	return ProviderResult{}, s.err
 }
 func (s *providerPortStub) Delete(context.Context, auth.CurrentUser, DeleteProviderInput) (DeleteProviderResult, error) {

@@ -53,11 +53,19 @@ export function cleanupE2ECompose(
   )
 }
 
+/** Continue cleaning the other projects when a Compose invocation fails. */
+export function cleanupE2EProjects(projects: string[], skip: boolean, run: CommandRunner = execFileSync): void {
+  const failures: unknown[] = []
+  for (const project of projects) {
+    try {
+      cleanupE2ECompose(project, skip, run)
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, 'E2E Compose cleanup failed')
+}
+
 export default function globalTeardown(config: FullConfig): void {
-  const projectName = config.metadata.e2eComposeProjectName
-  const skipDockerCompose = config.metadata.e2eSkipDockerCompose
-  cleanupE2ECompose(
-    typeof projectName === 'string' ? projectName : undefined,
-    skipDockerCompose === true,
-  )
+  cleanupE2EProjects(config.metadata.e2eComposeProjectNames, config.metadata.e2eSkipDockerCompose === true)
 }

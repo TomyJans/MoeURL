@@ -38,6 +38,7 @@ insert into oidc_provider (
     token_endpoint,
     jwks_uri,
     allowed_email_domains,
+    group_mapping,
     enabled,
     created_at,
     updated_at
@@ -52,6 +53,7 @@ insert into oidc_provider (
     sqlc.arg(token_endpoint),
     sqlc.arg(jwks_uri),
     sqlc.arg(allowed_email_domains),
+    coalesce(sqlc.arg(group_mapping)::jsonb, '{"enabled":false,"claimName":"","mappings":[]}'::jsonb),
     sqlc.arg(enabled),
     clock_timestamp(),
     clock_timestamp()
@@ -68,6 +70,7 @@ set display_name = sqlc.arg(display_name),
     token_endpoint = sqlc.arg(token_endpoint),
     jwks_uri = sqlc.arg(jwks_uri),
     allowed_email_domains = sqlc.arg(allowed_email_domains),
+    group_mapping = coalesce(sqlc.arg(group_mapping)::jsonb, '{"enabled":false,"claimName":"","mappings":[]}'::jsonb),
     enabled = sqlc.arg(enabled),
     updated_at = clock_timestamp()
 where id = sqlc.arg(id)
@@ -86,6 +89,7 @@ returning *;
 -- name: SoftDeleteOIDCProvider :one
 update oidc_provider
 set enabled = false,
+    group_mapping = '{"enabled":false,"claimName":"","mappings":[]}'::jsonb,
     deleted_at = clock_timestamp(),
     updated_at = clock_timestamp()
 where id = sqlc.arg(id)
@@ -183,3 +187,39 @@ values (sqlc.arg(provider_id), sqlc.arg(subject), sqlc.arg(user_id), clock_times
 update external_identity
 set last_login_at = clock_timestamp()
 where provider_id = sqlc.arg(provider_id) and subject = sqlc.arg(subject);
+
+-- name: GetEnabledOIDCProviderForUpdateByKey :one
+select * from oidc_provider
+where key = $1 and enabled and deleted_at is null
+for update;
+
+-- name: ValidateOIDCGroupMappingTargets :one
+with requested as materialized (
+    select distinct unnest(sqlc.arg(group_keys)::text[]) as key
+), targets as materialized (
+    select user_group.key, user_group.builtin, user_group.permissions
+    from user_group
+    join requested on requested.key = user_group.key
+    order by user_group.key for share
+)
+select count(*) = (select count(*) from requested)
+    and coalesce(bool_and(not builtin
+        and key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and key <> '00000000-0000-0000-0000-000000000000'
+        and jsonb_typeof(permissions) = 'array'
+        and not permissions ?| array['domain:manage','system:manage','admin:access',
+            'statistics:read_all','statistics:export_visits','audit:read','audit:export',
+            'short_link:read_all','short_link:update_all','short_link:delete_all']), true)::boolean as valid
+from targets;
+
+-- name: DeleteOIDCIdentityGroupMembershipsForIdentity :execrows
+delete from oidc_identity_group_membership
+where provider_id = sqlc.arg(provider_id) and subject = sqlc.arg(subject);
+
+-- name: CreateOIDCIdentityGroupMembership :execrows
+insert into oidc_identity_group_membership (provider_id, subject, user_group_id)
+select sqlc.arg(provider_id), sqlc.arg(subject), user_group.id
+from user_group
+join oidc_provider_group_mapping_target target on target.user_group_id = user_group.id
+where user_group.key = sqlc.arg(group_key)::text
+    and not user_group.builtin and target.provider_id = sqlc.arg(provider_id);

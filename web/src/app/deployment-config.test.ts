@@ -54,6 +54,19 @@ function workflowJob(workflow: string, jobName: string) {
 }
 
 describe('deployment configuration', () => {
+  it('runs E2E once with four workers on a single runner', () => {
+    const workflow = readFileSync(resolve(repositoryRoot, '.github/workflows/code-check.yml'), 'utf8')
+    const e2e = workflowJob(workflow, 'e2e')
+    expect(workflow).not.toMatch(/e2e-shards|--shard|matrix\.shard/)
+    expect(e2e).not.toContain('strategy:')
+    expect(e2e).toContain('MOEURL_E2E_WORKERS: "4"')
+    expect(e2e).toContain('pnpm test:e2e --workers=4')
+    expect(workflow.match(/pnpm test:e2e(?=\s|$)/g)).toHaveLength(1)
+    expect(e2e).toContain('pnpm test:e2e-routing')
+    expect(e2e).toContain('pnpm test:e2e-cleanup')
+    expect(e2e).toContain('MOEURL_E2E_APP_IMAGE: moeurl-e2e:ci')
+  })
+
   it('provides the single shared time-zone catalog to the production frontend build stage', () => {
     const dockerfile = readFileSync(resolve(repositoryRoot, 'Dockerfile'), 'utf8')
     const frontend = dockerfile.split(' AS web-build')[1]!.split('\nFROM ')[0]!

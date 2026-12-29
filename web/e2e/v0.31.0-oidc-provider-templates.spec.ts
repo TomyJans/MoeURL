@@ -115,8 +115,12 @@ for (const language of ['en', 'zh'] as const) {
       await section.getByRole('button', { name: text.save, exact: true }).click()
       const response = await saved
       const body = response.request().postDataJSON() as Record<string, unknown>
-      expect(Object.keys(body).sort()).toEqual(['allowedEmailDomains', 'clientId', 'clientSecret', 'displayName', 'enabled', 'issuerUrl', 'key'])
-      expect(body).toEqual({ key, displayName: name, issuerUrl: issuerURL, clientId: 'moeurl-allowed', clientSecret, allowedEmailDomains: ['example.com'], enabled: true })
+      expect(Object.keys(body).sort()).toEqual(['allowedEmailDomains', 'clientId', 'clientSecret', 'displayName', 'enabled', 'groupMapping', 'issuerUrl', 'key'])
+      expect(body).toEqual({
+        key, displayName: name, issuerUrl: issuerURL, clientId: 'moeurl-allowed', clientSecret,
+        allowedEmailDomains: ['example.com'], enabled: true,
+        groupMapping: { enabled: false, claimName: '', mappings: [] },
+      })
       const payload: unknown = await response.json()
       expect((payload as { code: number }).code).toBe(0)
       expect(serializedPayloadIncludesSecret(payload, clientSecret)).toBe(false)

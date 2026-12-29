@@ -24,16 +24,17 @@ const (
 
 // Provider is the secret-free administrative representation of one OIDC provider.
 type Provider struct {
-	ID                     string   `json:"id"`
-	Key                    string   `json:"key"`
-	DisplayName            string   `json:"displayName"`
-	IssuerURL              string   `json:"issuerUrl"`
-	ClientID               string   `json:"clientId"`
-	ClientSecretConfigured bool     `json:"clientSecretConfigured"`
-	AllowedEmailDomains    []string `json:"allowedEmailDomains"`
-	Enabled                bool     `json:"enabled"`
-	CallbackURL            string   `json:"callbackUrl"`
-	UpdatedAt              string   `json:"updatedAt"`
+	ID                     string             `json:"id"`
+	Key                    string             `json:"key"`
+	DisplayName            string             `json:"displayName"`
+	IssuerURL              string             `json:"issuerUrl"`
+	ClientID               string             `json:"clientId"`
+	ClientSecretConfigured bool               `json:"clientSecretConfigured"`
+	AllowedEmailDomains    []string           `json:"allowedEmailDomains"`
+	GroupMapping           GroupMappingConfig `json:"groupMapping"`
+	Enabled                bool               `json:"enabled"`
+	CallbackURL            string             `json:"callbackUrl"`
+	UpdatedAt              string             `json:"updatedAt"`
 }
 
 // LoginProvider identifies one enabled provider on the public login page.
@@ -57,13 +58,14 @@ type ProviderList struct {
 
 // CreateProviderInput contains a new provider and its initial secret.
 type CreateProviderInput struct {
-	Key                 string   `json:"key"`
-	DisplayName         string   `json:"displayName"`
-	IssuerURL           string   `json:"issuerUrl"`
-	ClientID            string   `json:"clientId"`
-	ClientSecret        string   `json:"clientSecret"`
-	AllowedEmailDomains []string `json:"allowedEmailDomains"`
-	Enabled             bool     `json:"enabled"`
+	Key                 string             `json:"key"`
+	DisplayName         string             `json:"displayName"`
+	IssuerURL           string             `json:"issuerUrl"`
+	ClientID            string             `json:"clientId"`
+	ClientSecret        string             `json:"clientSecret"`
+	AllowedEmailDomains []string           `json:"allowedEmailDomains"`
+	GroupMapping        GroupMappingConfig `json:"groupMapping"`
+	Enabled             bool               `json:"enabled"`
 }
 
 // SecretChange describes whether an update preserves or replaces the configured secret.
@@ -74,14 +76,15 @@ type SecretChange struct {
 
 // UpdateProviderInput contains one complete optimistic provider update.
 type UpdateProviderInput struct {
-	ID                  string       `json:"id"`
-	DisplayName         string       `json:"displayName"`
-	IssuerURL           string       `json:"issuerUrl"`
-	ClientID            string       `json:"clientId"`
-	ClientSecret        SecretChange `json:"clientSecret"`
-	AllowedEmailDomains []string     `json:"allowedEmailDomains"`
-	Enabled             bool         `json:"enabled"`
-	ExpectedUpdatedAt   string       `json:"expectedUpdatedAt"`
+	ID                  string             `json:"id"`
+	DisplayName         string             `json:"displayName"`
+	IssuerURL           string             `json:"issuerUrl"`
+	ClientID            string             `json:"clientId"`
+	ClientSecret        SecretChange       `json:"clientSecret"`
+	AllowedEmailDomains []string           `json:"allowedEmailDomains"`
+	GroupMapping        GroupMappingConfig `json:"groupMapping"`
+	Enabled             bool               `json:"enabled"`
+	ExpectedUpdatedAt   string             `json:"expectedUpdatedAt"`
 }
 
 // DeleteProviderInput identifies a provider through its optimistic concurrency value.

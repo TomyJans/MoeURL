@@ -17,6 +17,8 @@ export interface UserGroup {
   builtin: boolean
   editable: boolean
   memberCount: number
+  /** Includes configured OIDC mapping targets even while the provider or mapping is disabled. */
+  oidcMappingReferenceCount?: number
   permissions: string[]
   updatedAt: string
 }
@@ -78,6 +80,7 @@ const userGroupSchema: z.ZodType<UserGroup> = z.strictObject({
   builtin: z.boolean(),
   editable: z.boolean(),
   memberCount: z.number().int().nonnegative(),
+  oidcMappingReferenceCount: z.number().int().nonnegative().optional(),
   permissions: z.array(z.string()).refine(isUnique),
   updatedAt: z.iso.datetime({ offset: true }),
 }).superRefine((group, context) => {

@@ -170,7 +170,7 @@ func (s *DatabaseService) ResolveAccountLockedIn(ctx context.Context, database s
 		select count(*) from (
 			select group_id as id from app_user where id=$1::uuid
 			union select membership.user_group_id as id
-			from app_user_group_membership as membership
+				from app_user_effective_supplemental_group as membership
 			where membership.user_id=$1::uuid
 		) as current_groups
 	`, userID).Scan(&expected); err != nil {
@@ -180,7 +180,7 @@ func (s *DatabaseService) ResolveAccountLockedIn(ctx context.Context, database s
 		select g.id from user_group as g
 		join (
 			select group_id as id from app_user where id=$1::uuid
-			union select user_group_id as id from app_user_group_membership where user_id=$1::uuid
+				union select user_group_id as id from app_user_effective_supplemental_group where user_id=$1::uuid
 		) as current_groups on current_groups.id=g.id
 		order by g.id for share of g
 	`, userID)
@@ -220,7 +220,7 @@ func resolveAccount(ctx context.Context, database sqlc.DBTX, userID string) (Sna
 		       (membership.user_group_id is not null), supplemental_group.key, supplemental_group.builtin, supplemental_group.permissions
 		from app_user as u
 		left join user_group as primary_group on primary_group.id = u.group_id
-		left join app_user_group_membership as membership on membership.user_id = u.id
+		left join app_user_effective_supplemental_group as membership on membership.user_id = u.id
 		left join user_group as supplemental_group on supplemental_group.id = membership.user_group_id
 		where u.id = $1::uuid
 		order by supplemental_group.key

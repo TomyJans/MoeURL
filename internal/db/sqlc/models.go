@@ -27,6 +27,11 @@ type AppUser struct {
 	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
 }
 
+type AppUserEffectiveSupplementalGroup struct {
+	UserID      pgtype.UUID `json:"user_id"`
+	UserGroupID pgtype.UUID `json:"user_group_id"`
+}
+
 type AppUserGroupMembership struct {
 	UserID      pgtype.UUID `json:"user_id"`
 	UserGroupID pgtype.UUID `json:"user_group_id"`
@@ -145,6 +150,12 @@ type MoeurlVisitExportPermissionAddition struct {
 	PermissionRevision int64       `json:"permission_revision"`
 }
 
+type OidcIdentityGroupMembership struct {
+	ProviderID  pgtype.UUID `json:"provider_id"`
+	Subject     string      `json:"subject"`
+	UserGroupID pgtype.UUID `json:"user_group_id"`
+}
+
 type OidcLoginAttempt struct {
 	StateHash          []byte             `json:"state_hash"`
 	ProviderID         pgtype.UUID        `json:"provider_id"`
@@ -171,6 +182,12 @@ type OidcProvider struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt              pgtype.Timestamptz `json:"deleted_at"`
+	GroupMapping           []byte             `json:"group_mapping"`
+}
+
+type OidcProviderGroupMappingTarget struct {
+	ProviderID  pgtype.UUID `json:"provider_id"`
+	UserGroupID pgtype.UUID `json:"user_group_id"`
 }
 
 type Session struct {

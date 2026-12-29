@@ -106,12 +106,15 @@ func TestGroupDefaultDomainHTTPContract(t *testing.T) {
 		groupDefaultRequest(t, application, cookie, "POST", "/api/v1/admin/user-group/set-domain-default", body, "application/json", 100001)
 	}
 	groupDefaultRequest(t, application, cookie, "POST", "/api/v1/admin/user-group/set-domain-default", fmt.Sprintf(`{"groupKey":"admin","domainId":null,"expectedUpdatedAt":%q}`, admin.UpdatedAt), "text/plain", 100001)
-	// Group lists expose membership counts, but keep group defaults on their dedicated endpoint.
+	// Group lists expose membership and OIDC reference counts, while group defaults stay on their dedicated endpoint.
 	var original struct{ Groups []map[string]json.RawMessage }
 	require.NoError(t, json.Unmarshal(groupDefaultRequest(t, application, cookie, "GET", "/api/v1/admin/user-group/list", "", "", 0), &original))
 	for _, group := range original.Groups {
-		require.Len(t, group, 8)
-		require.Contains(t, group, "memberCount")
+		require.Len(t, group, 9)
+		for _, field := range []string{"key", "name", "description", "builtin", "editable", "memberCount", "oidcMappingReferenceCount", "permissions", "updatedAt"} {
+			require.Contains(t, group, field)
+		}
+		require.JSONEq(t, `0`, string(group["oidcMappingReferenceCount"]))
 		require.NotContains(t, group, "defaultDomainId")
 		require.NotContains(t, group, "default_domain_id")
 	}

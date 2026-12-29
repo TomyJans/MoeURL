@@ -124,6 +124,10 @@ for (const width of [1280, 390]) {
         await page.getByRole('button', { name: `Custom ${suffix}`, exact: false }).click()
         const groupsFieldset = page.locator('.domains-page__groups')
         await expect(groupsFieldset).toBeVisible()
+        // The domain editor can render before its independent group query resolves.
+        await expect(groupsFieldset.getByRole('checkbox', {
+          name: new RegExp(`^Long operations authorization group [1-8] ${suffix}$`),
+        })).toHaveCount(helperGroupKeys.length)
         const labelGeometry = await groupsFieldset.locator('label').evaluateAll((labels) => labels.map((label) => {
           const { top, width: labelWidth } = label.getBoundingClientRect()
           return { top, width: labelWidth }
@@ -174,8 +178,9 @@ for (const width of [1280, 390]) {
     await expect(groupCombobox).toBeEnabled()
     await groupCombobox.press('Enter')
     await expect(page.getByRole('listbox', { name: '用户组' })).toBeVisible()
-    await expect(page.getByRole('option', { name: groupName, exact: true })).toBeVisible()
-    await groupCombobox.press(groupName[0]!.toLowerCase())
+    const groupOption = page.getByRole('option', { name: groupName, exact: true })
+    await expect(groupOption).toBeVisible()
+    await groupOption.press('Enter')
     await expect(groupCombobox).toHaveValue(groupName)
     await groupCombobox.press('Escape')
     const createUserResponse = page.waitForResponse((response) =>

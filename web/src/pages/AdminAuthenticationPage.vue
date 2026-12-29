@@ -54,11 +54,16 @@
           />
           <v-text-field v-model="draft.allowedDomains" :label="t('oidc.allowedDomains')" :disabled="mutation.isPending.value" variant="outlined" />
         </div>
+        <div class="identity-page__group-mapping">
+          <v-switch v-model="draft.groupMapping.enabled" data-testid="oidc-group-mapping-enabled" :label="t('oidc.groupMapping.enabled')" :disabled="mutation.isPending.value" hide-details />
+          <OIDCGroupMappingEditor v-if="draft.groupMapping.enabled || draft.groupMapping.mappings.length > 0" v-model="draft.groupMapping" :disabled="mutation.isPending.value" />
+        </div>
         <div class="identity-page__actions">
           <v-btn v-if="!creating" color="error" variant="text" :disabled="mutation.isPending.value" @click="openDeleteDialog">{{ t('oidc.delete') }}</v-btn>
           <span />
+          <v-btn v-if="!creating && conflictedProviderIDs.has(selectedID)" type="button" variant="text" :disabled="mutation.isPending.value" @click="reloadSelectedProvider">{{ t('oidc.reloadLatest') }}</v-btn>
           <v-btn v-if="creating" variant="text" :disabled="mutation.isPending.value" @click="cancelCreate">{{ t('oidc.cancel') }}</v-btn>
-          <v-btn color="primary" type="submit" :loading="mutation.isPending.value" :disabled="!!pendingTemplate">{{ t('oidc.save') }}</v-btn>
+          <v-btn color="primary" type="submit" :loading="mutation.isPending.value" :disabled="!!pendingTemplate || (!creating && conflictedProviderIDs.has(selectedID))">{{ t('oidc.save') }}</v-btn>
         </div>
       </form>
     </div>
@@ -90,7 +95,10 @@
 <script setup lang="ts">
 import ActionToast from '@/shared/feedback/ActionToast.vue'
 import OIDCProviderTemplatePicker from '@/features/oidc-provider-template/OIDCProviderTemplatePicker.vue'
+import OIDCGroupMappingEditor from '@/features/oidc-group-mapping/OIDCGroupMappingEditor.vue'
 import type { ProviderTemplateFields } from '@/features/oidc-provider-template/template'
+import { copyGroupMapping, groupMappingSchema } from '@/entities/oidc/group-mapping'
+import { canReloadSelectedProvider } from './can-reload-selected-provider'
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -116,16 +124,17 @@ const templateDialog = computed({ get: () => pendingTemplate.value !== null, set
 const deleteTarget = ref<OIDCProvider | null>(null)
 const feedback = ref<'success' | 'conflict' | 'error' | ''>('')
 const feedbackRevision = ref(0)
-const draft = reactive({ key: '', displayName: '', issuerUrl: '', clientId: '', clientSecret: '', allowedDomains: '', enabled: true })
+const draft = reactive({ key: '', displayName: '', issuerUrl: '', clientId: '', clientSecret: '', allowedDomains: '', enabled: true, groupMapping: copyGroupMapping() })
 const providers = computed(() => query.data.value?.providers ?? [])
 const selectedProvider = computed(() => providers.value.find((provider) => provider.id === selectedID.value))
 const PROVIDER_CONFLICT_CODE = 340102
 const suspendedDraftSync = new Set<string>()
 const pendingConflictRevisions = new Map<string, string>()
+const conflictedProviderIDs = reactive(new Set<string>())
 let loadedProviderUpdatedAt = ''
 
 type ProviderDraft = typeof draft
-type ProviderValues = Pick<ProviderDraft, 'key' | 'displayName' | 'issuerUrl' | 'clientId' | 'clientSecret' | 'allowedDomains' | 'enabled'>
+type ProviderValues = Pick<ProviderDraft, 'key' | 'displayName' | 'issuerUrl' | 'clientId' | 'clientSecret' | 'allowedDomains' | 'enabled' | 'groupMapping'>
 type ProviderMutationValues = Omit<ProviderValues, 'clientSecret'>
 let draftBaseline: ProviderValues | null = null
 type ProviderOperation =
@@ -148,14 +157,14 @@ const mutation = useMutation({
     const clientSecret = pendingClientSecrets.get(operation) ?? ''
     const allowedEmailDomains = splitDomains(values.allowedDomains)
     if (operation.type === 'create') {
-      const result = await createOIDCProvider({ key: values.key.trim(), displayName: values.displayName.trim(), issuerUrl: values.issuerUrl.trim(), clientId: values.clientId.trim(), clientSecret, allowedEmailDomains, enabled: values.enabled })
+      const result = await createOIDCProvider({ key: values.key.trim(), displayName: values.displayName.trim(), issuerUrl: values.issuerUrl.trim(), clientId: values.clientId.trim(), clientSecret, allowedEmailDomains, enabled: values.enabled, groupMapping: copyGroupMapping(values.groupMapping) })
       return { type: 'saved', provider: result.provider }
     }
     const result = await updateOIDCProvider({
       id: operation.provider.id,
       displayName: values.displayName.trim(), issuerUrl: values.issuerUrl.trim(), clientId: values.clientId.trim(),
       clientSecret: clientSecret ? { mode: 'set', value: clientSecret } : { mode: 'preserve' },
-      allowedEmailDomains, enabled: values.enabled, expectedUpdatedAt: operation.expectedUpdatedAt,
+      allowedEmailDomains, enabled: values.enabled, expectedUpdatedAt: operation.expectedUpdatedAt, groupMapping: copyGroupMapping(values.groupMapping),
     })
     return { type: 'saved', provider: result.provider }
   },
@@ -250,7 +259,7 @@ function syncPendingConflicts(items: OIDCProvider[]) {
     pendingConflictRevisions.delete(providerID)
     if (latest) {
       if (selectedID.value === providerID) {
-        if (draftHasUnsavedChanges()) loadedProviderUpdatedAt = latest.updatedAt
+        if (draftHasUnsavedChanges()) conflictedProviderIDs.add(providerID)
         else fillDraft(latest)
       }
       if (deleteTarget.value?.id === providerID) deleteTarget.value = { ...latest }
@@ -262,14 +271,17 @@ function syncPendingConflicts(items: OIDCProvider[]) {
 }
 
 function fillDraft(provider: OIDCProvider) {
-  Object.assign(draft, { key: provider.key, displayName: provider.displayName, issuerUrl: provider.issuerUrl, clientId: provider.clientId, clientSecret: '', allowedDomains: provider.allowedEmailDomains.join(', '), enabled: provider.enabled })
-  draftBaseline = { ...draft }
+  conflictedProviderIDs.delete(provider.id)
+  Object.assign(draft, { key: provider.key, displayName: provider.displayName, issuerUrl: provider.issuerUrl, clientId: provider.clientId, clientSecret: '', allowedDomains: provider.allowedEmailDomains.join(', '), enabled: provider.enabled, groupMapping: copyGroupMapping(provider.groupMapping) })
+  draftBaseline = { ...draft, groupMapping: copyGroupMapping(draft.groupMapping) }
   loadedProviderUpdatedAt = provider.updatedAt
 }
 
 function draftHasUnsavedChanges() {
   const baseline = draftBaseline
-  return baseline !== null && (Object.keys(baseline) as Array<keyof ProviderValues>).some((key) => draft[key] !== baseline[key])
+  return baseline !== null && (Object.keys(baseline) as Array<keyof ProviderValues>).some((key) => key === 'groupMapping'
+    ? JSON.stringify(draft.groupMapping) !== JSON.stringify(baseline.groupMapping)
+    : draft[key] !== baseline[key])
 }
 
 function selectProvider(provider: OIDCProvider) {
@@ -285,7 +297,7 @@ function beginCreate() {
   creating.value = true
   selectedID.value = ''
   feedback.value = ''
-  Object.assign(draft, { key: '', displayName: '', issuerUrl: '', clientId: '', clientSecret: '', allowedDomains: '', enabled: true })
+  Object.assign(draft, { key: '', displayName: '', issuerUrl: '', clientId: '', clientSecret: '', allowedDomains: '', enabled: true, groupMapping: copyGroupMapping() })
 }
 
 function cancelCreate() {
@@ -297,14 +309,19 @@ function cancelCreate() {
 }
 
 function save() {
-  if (pendingTemplate.value || mutation.isPending.value) return
+  if (pendingTemplate.value || mutation.isPending.value || (!creating.value && conflictedProviderIDs.has(selectedID.value))) return
   feedbackRevision.value++
+  if (!groupMappingSchema.safeParse(draft.groupMapping).success) {
+    feedback.value = 'error'
+    return
+  }
   if (!draft.key.trim() || !draft.displayName.trim() || !draft.issuerUrl.trim() || !draft.clientId.trim() || !splitDomains(draft.allowedDomains).length || (creating.value && !draft.clientSecret)) {
     feedback.value = 'error'
     return
   }
   feedback.value = ''
   const { clientSecret, ...values } = draft
+  values.groupMapping = copyGroupMapping(values.groupMapping)
   if (creating.value) {
     const operation: ProviderOperation = { type: 'create', values: { ...values } }
     pendingClientSecrets.set(operation, clientSecret)
@@ -316,10 +333,19 @@ function save() {
   }
 }
 
+/** Discards a stale provider draft only after the user explicitly reloads the latest server revision. */
+function reloadSelectedProvider() {
+  const latest = selectedProvider.value
+  if (!latest || !canReloadSelectedProvider(mutation.isPending.value, latest.id, conflictedProviderIDs)) return
+  fillDraft(latest)
+  feedback.value = ''
+}
+
+
 /** Captures a credential-free replacement and asks before discarding any creation draft data. */
 function requestTemplateApply(fields: ProviderTemplateFields) {
   if (!creating.value || mutation.isPending.value) return
-  const hasData = draft.enabled !== true || [draft.key, draft.displayName, draft.issuerUrl, draft.clientId, draft.clientSecret, draft.allowedDomains].some(value => value !== '')
+  const hasData = draft.enabled !== true || draft.groupMapping.enabled || draft.groupMapping.claimName !== '' || draft.groupMapping.mappings.length > 0 || [draft.key, draft.displayName, draft.issuerUrl, draft.clientId, draft.clientSecret, draft.allowedDomains].some(value => value !== '')
   if (hasData) {
     templateReturnFocus = document.querySelector<HTMLButtonElement>('.provider-template button:focus')
     pendingTemplate.value = { ...fields }
@@ -336,7 +362,7 @@ function confirmTemplateApply() {
 /** Replaces the whole creation draft so credentials from different providers can never be mixed. */
 function replaceTemplateDraft(fields: ProviderTemplateFields) {
   if (!creating.value || mutation.isPending.value) return
-  Object.assign(draft, fields, { clientId: '', clientSecret: '', allowedDomains: '' })
+  Object.assign(draft, fields, { clientId: '', clientSecret: '', allowedDomains: '', groupMapping: copyGroupMapping() })
   draftBaseline = null
   feedback.value = ''
 }

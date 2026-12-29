@@ -100,7 +100,7 @@ func (s *CustomService) UpdateDetails(ctx context.Context, actor auth.CurrentUse
 		return UpdatePermissionsResult{}, ErrInvalidInput
 	}
 	var row sqlc.UserGroup
-	var memberCount int64
+	var memberCount, oidcReferenceCount int64
 	err = s.withWrite(ctx, actor, func(writeCtx context.Context, q *sqlc.Queries) error {
 		current, err := q.LockUserGroupForCustomManagement(writeCtx, input.GroupKey)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -122,7 +122,7 @@ func (s *CustomService) UpdateDetails(ctx context.Context, actor auth.CurrentUse
 		if err := mapCustomGroupNameConflict(err); err != nil {
 			return err
 		}
-		memberCount, err = customGroupMemberCount(writeCtx, q, input.GroupKey)
+		memberCount, oidcReferenceCount, err = customGroupReferenceCounts(writeCtx, q, input.GroupKey)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -136,6 +136,7 @@ func (s *CustomService) UpdateDetails(ctx context.Context, actor auth.CurrentUse
 		return UpdatePermissionsResult{}, err
 	}
 	group.MemberCount = memberCount
+	group.OIDCMappingReferenceCount = oidcReferenceCount
 	return UpdatePermissionsResult{Group: group}, nil
 }
 
@@ -156,7 +157,7 @@ func (s *CustomService) UpdatePermissions(ctx context.Context, actor auth.Curren
 		return UpdatePermissionsResult{}, err
 	}
 	var row sqlc.UserGroup
-	var memberCount int64
+	var memberCount, oidcReferenceCount int64
 	err = s.withWrite(ctx, actor, func(writeCtx context.Context, q *sqlc.Queries) error {
 		current, err := q.LockUserGroupForCustomManagement(writeCtx, input.GroupKey)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -178,7 +179,7 @@ func (s *CustomService) UpdatePermissions(ctx context.Context, actor auth.Curren
 		if err != nil {
 			return err
 		}
-		memberCount, err = customGroupMemberCount(writeCtx, q, input.GroupKey)
+		memberCount, oidcReferenceCount, err = customGroupReferenceCounts(writeCtx, q, input.GroupKey)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -192,6 +193,7 @@ func (s *CustomService) UpdatePermissions(ctx context.Context, actor auth.Curren
 		return UpdatePermissionsResult{}, err
 	}
 	group.MemberCount = memberCount
+	group.OIDCMappingReferenceCount = oidcReferenceCount
 	return UpdatePermissionsResult{Group: group}, nil
 }
 
@@ -222,6 +224,9 @@ func (s *CustomService) Delete(ctx context.Context, actor auth.CurrentUser, inpu
 		for _, group := range groups {
 			if group.Key == input.GroupKey && group.MemberCount > 0 {
 				return ErrUserGroupHasMembers
+			}
+			if group.Key == input.GroupKey && group.OidcMappingReferenceCount > 0 {
+				return ErrUserGroupOIDCReference
 			}
 		}
 		deleted, err := q.DeleteCustomUserGroup(writeCtx, input.GroupKey)
@@ -275,17 +280,17 @@ func mapCustomGroupNameConflict(err error) error {
 	return err
 }
 
-func customGroupMemberCount(ctx context.Context, q *sqlc.Queries, groupKey string) (int64, error) {
+func customGroupReferenceCounts(ctx context.Context, q *sqlc.Queries, groupKey string) (int64, int64, error) {
 	groups, err := q.ListUserGroups(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, group := range groups {
 		if group.Key == groupKey {
-			return group.MemberCount, nil
+			return group.MemberCount, group.OidcMappingReferenceCount, nil
 		}
 	}
-	return 0, ErrUserGroupNotFound
+	return 0, 0, ErrUserGroupNotFound
 }
 
 var _ CustomPort = (*CustomService)(nil)

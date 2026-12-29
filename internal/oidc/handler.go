@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+	"unicode/utf8"
 
 	"github.com/TomyJan/MoeURL/internal/auth"
 	"github.com/TomyJan/MoeURL/internal/middleware"
@@ -240,9 +241,14 @@ func (h *Handler) writeJSON(w http.ResponseWriter, status int, body handlerRespo
 	_, _ = w.Write(buffer.Bytes())
 }
 
-// decodeProviderInput accepts one bounded strict JSON object and no trailing values.
+// decodeProviderInput accepts one bounded strict JSON object without silently
+// replacing malformed Unicode source strings and rejects trailing values.
 func decodeProviderInput(w http.ResponseWriter, r *http.Request, target any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProviderBodyBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProviderBodyBytes))
+	if err != nil || !utf8.Valid(body) || !validJSONSurrogatePairs(body) {
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return false

@@ -33,7 +33,11 @@
           <v-btn :disabled="pending || groupMutation.isPending.value" color="error" variant="text" @click="openDelete(group)">{{ t('userGroups.deleteCustom') }}</v-btn>
           <v-alert v-if="draft.isDirty(group) || defaultDirty(group.key)" type="warning" variant="tonal">{{ t('userGroups.detailsEditBlockedByDraft') }}</v-alert>
         </div>
-        <v-alert v-if="groupFeedback" type="error" variant="tonal">{{ t('userGroups.managementFailed') }}</v-alert>
+        <v-alert v-if="(group.oidcMappingReferenceCount ?? 0) > 0" type="info" variant="tonal" data-testid="group-oidc-references">
+          {{ t('userGroups.oidcMappingReferences', { count: group.oidcMappingReferenceCount }) }}
+          <a href="/admin/setting">{{ t('userGroups.manageOIDCReferences') }}</a>
+        </v-alert>
+        <v-alert v-if="groupFeedback" type="error" variant="tonal">{{ t(groupManagementFeedbackKey) }}</v-alert>
         <UserGroupPermissionEditor
           :data-valid="group.key === 'guest' || (groupReady(group) && !defaultDirty(group.key))"
           :definitions="query.data.value!.permissions"
@@ -96,11 +100,13 @@
           <p>{{ t('userGroups.deleteConfirmation', { name: activeGroup.name, count: activeGroup.memberCount }) }}</p>
           <p>{{ t('userGroups.deleteDomainGrants') }}</p>
           <v-alert v-if="activeGroup.memberCount > 0" type="warning">{{ t('userGroups.deleteMembersBlocked', { count: activeGroup.memberCount }) }}</v-alert>
-          <ActionToast v-if="groupFeedback" type="error">{{ t('userGroups.managementFailed') }}</ActionToast>
+          <v-alert v-if="(activeGroup.oidcMappingReferenceCount ?? 0) > 0" type="warning">{{ t('userGroups.deleteOIDCReferencesBlocked', { count: activeGroup.oidcMappingReferenceCount }) }}</v-alert>
+          <a v-if="(activeGroup.oidcMappingReferenceCount ?? 0) > 0 || groupOIDCReferenceError" href="/admin/setting">{{ t('userGroups.manageOIDCReferences') }}</a>
+          <ActionToast v-if="groupFeedback" type="error">{{ t(groupManagementFeedbackKey) }}</ActionToast>
         </v-card-text>
         <v-card-actions>
           <v-btn :disabled="groupMutation.isPending.value" variant="text" @click="closeDeleteDialog">{{ t('userGroups.cancel') }}</v-btn>
-          <v-btn :disabled="activeGroup.memberCount > 0 || groupMutation.isPending.value" :loading="groupMutation.isPending.value" color="error" variant="flat" @click="deleteGroup">
+          <v-btn :disabled="activeGroup.memberCount > 0 || (activeGroup.oidcMappingReferenceCount ?? 0) > 0 || groupOIDCReferenceError || groupMutation.isPending.value" :loading="groupMutation.isPending.value" color="error" variant="flat" @click="deleteGroup">
             {{ t('userGroups.confirmDelete') }}
           </v-btn>
         </v-card-actions>
@@ -119,6 +125,7 @@ import UserGroupDomainDefaultEditor from '@/features/user-group-domain-default/U
 import { useGroupDefaultManagement } from '@/features/user-group-domain-default/useGroupDefaultManagement'
 import { createCustomUserGroup, deleteCustomUserGroup, updateCustomUserGroup, type UserGroup } from '@/entities/user-group/api'
 import { ApiClientError } from '@/shared/api/client'
+import { USER_GROUP_OIDC_REFERENCE_CODE } from '@/shared/api/error-codes'
 import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 import { adminGroupDefaultDomainQueryKey } from '@/entities/user-group/domain-default'
 
@@ -133,6 +140,8 @@ const deleteDialog = ref(false)
 const groupName = ref('')
 const groupDescription = ref('')
 const groupFeedback = ref(false)
+const groupOIDCReferenceError = ref(false)
+const groupManagementFeedbackKey = computed(() => groupOIDCReferenceError.value ? 'userGroups.deleteOIDCReferenceConflict' : 'userGroups.managementFailed')
 const groupConflict = ref(false)
 const preserveRecoveryDrafts = ref(false)
 watch(groupIdentity.scope, () => {
@@ -143,6 +152,7 @@ watch(groupIdentity.scope, () => {
   groupName.value = ''
   groupDescription.value = ''
   groupFeedback.value = false
+  groupOIDCReferenceError.value = false
   groupConflict.value = false
   preserveRecoveryDrafts.value = false
 }, { flush: 'sync' })
@@ -158,6 +168,7 @@ const groupMutation = useMutation({
   async onSuccess(result, command) {
     if (!groupIdentity.isCurrent(command.scope)) return
     groupFeedback.value = false
+    groupOIDCReferenceError.value = false
     groupDialog.value = ''
     groupEditSnapshot.value = null
     deleteDialog.value = false
@@ -183,6 +194,12 @@ const groupMutation = useMutation({
   },
   async onError(error, command) {
     if (!groupIdentity.isCurrent(command.scope)) return
+    if (command.kind === 'delete' && error instanceof ApiClientError && error.code === USER_GROUP_OIDC_REFERENCE_CODE) {
+      groupOIDCReferenceError.value = true
+      groupFeedback.value = true
+      await query.refetch()
+      return
+    }
     if (command.kind !== 'create' && error instanceof ApiClientError && error.code === 300202) {
       if (command.kind === 'edit') { groupDialog.value = ''; groupEditSnapshot.value = null }
       else { deleteDialog.value = false; deleteSnapshot.value = null }
@@ -208,7 +225,7 @@ const groupMutation = useMutation({
 const feedbackKey = computed(() => (feedbackKind.value === 'default'
   ? { success: 'groupDefault.saved', conflict: 'groupDefault.conflict', 'reload-error': 'groupDefault.reloadFailed', 'conflict-reload-error': 'groupDefault.reloadFailed', error: 'groupDefault.saveFailed' }
   : { success: 'userGroups.saveSuccess', conflict: 'userGroups.conflict', 'reload-error': 'groupDefault.reloadFailed', 'conflict-reload-error': 'userGroups.conflictReloadFailed', error: 'userGroups.saveFailed' })[feedback.value as 'success' | 'conflict' | 'reload-error' | 'conflict-reload-error' | 'error'])
-function openCreate() { groupEditSnapshot.value = null; deleteSnapshot.value = null; groupName.value = ''; groupDescription.value = ''; groupFeedback.value = false; groupConflict.value = false; groupDialog.value = 'create' }
+function openCreate() { groupEditSnapshot.value = null; deleteSnapshot.value = null; groupName.value = ''; groupDescription.value = ''; groupFeedback.value = false; groupOIDCReferenceError.value = false; groupConflict.value = false; groupDialog.value = 'create' }
 function openEdit(group: UserGroup) {
   if (group.builtin || draft.isDirty(group) || defaultDirty(group.key)) return
   groupConflict.value = false
@@ -216,12 +233,14 @@ function openEdit(group: UserGroup) {
   groupName.value = group.name
   groupDescription.value = group.description
   groupFeedback.value = false
+  groupOIDCReferenceError.value = false
   groupDialog.value = 'edit'
 }
 function openDelete(group: UserGroup) {
   if (groupMutation.isPending.value) return
   groupConflict.value = false
   groupFeedback.value = false
+  groupOIDCReferenceError.value = false
   deleteSnapshot.value = { key: group.key, updatedAt: group.updatedAt }
   deleteDialog.value = true
 }
@@ -251,7 +270,7 @@ function saveGroupDetails() {
 function deleteGroup() {
   const group = activeGroup.value
   const snapshot = deleteSnapshot.value
-  if (!canManage.value || !group || !snapshot || group.builtin || group.memberCount !== 0 || groupMutation.isPending.value || snapshot.key !== group.key) return
+  if (!canManage.value || !group || !snapshot || group.builtin || group.memberCount !== 0 || (group.oidcMappingReferenceCount ?? 0) > 0 || groupOIDCReferenceError.value || groupMutation.isPending.value || snapshot.key !== group.key) return
   if (snapshot.updatedAt !== group.updatedAt) {
     deleteDialog.value = false
     deleteSnapshot.value = null

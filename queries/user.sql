@@ -38,11 +38,13 @@ select user_group.id, user_group.key, user_group.name, user_group.description,
 	 from app_user
 	 where app_user.group_id = user_group.id
 		or exists (
-			select 1 from app_user_group_membership
-			where app_user_group_membership.user_id = app_user.id
-				and app_user_group_membership.user_group_id = user_group.id
+			select 1 from app_user_effective_supplemental_group
+			where app_user_effective_supplemental_group.user_id = app_user.id
+				and app_user_effective_supplemental_group.user_group_id = user_group.id
 		)
-	) as member_count
+	) as member_count,
+	(select count(*)::bigint from oidc_provider_group_mapping_target
+	 where oidc_provider_group_mapping_target.user_group_id = user_group.id) as oidc_mapping_reference_count
 from user_group
 order by user_group.builtin desc,
 	case user_group.key when 'guest' then 1 when 'user' then 2 when 'admin' then 3 else 4 end,
@@ -75,6 +77,7 @@ where key = $1 and builtin = false
 		select 1 from app_user_group_membership
 		where app_user_group_membership.user_group_id = user_group.id
 	)
+	and not exists (select 1 from oidc_provider_group_mapping_target where user_group_id = user_group.id)
 	and not exists (select 1 from app_user where app_user.group_id = user_group.id)
 returning id, key, name, description, permissions, builtin, created_at, updated_at, default_domain_id;
 
@@ -108,12 +111,23 @@ select app_user.id,
 	app_user.username,
 	app_user.nickname,
 	user_group.key as group_key,
-	coalesce((
+	jsonb_build_object('manual', coalesce((
 		select jsonb_agg(jsonb_build_object('key', supplemental_group.key, 'name', supplemental_group.name) order by supplemental_group.key)
 		from app_user_group_membership as membership
 		join user_group as supplemental_group on supplemental_group.id = membership.user_group_id
 		where membership.user_id = app_user.id
-	), '[]'::jsonb)::text as supplemental_groups,
+	), '[]'::jsonb), 'oidc', coalesce((
+		select jsonb_agg(jsonb_build_object('key', mapped_group.key, 'name', mapped_group.name) order by mapped_group.key)
+		from user_group mapped_group
+		where exists (
+			select 1 from oidc_identity_group_membership membership
+			join external_identity identity using (provider_id, subject)
+			join oidc_provider provider on provider.id = membership.provider_id
+			where identity.user_id = app_user.id and membership.user_group_id = mapped_group.id
+				and provider.enabled and provider.deleted_at is null
+				and provider.group_mapping->'enabled' = 'true'::jsonb
+		)
+	), '[]'::jsonb))::text as supplemental_groups,
 	app_user.status,
 	app_user.builtin,
 	app_user.created_at,
@@ -150,6 +164,13 @@ where user_id = $1;
 -- name: CreateSupplementalUserGroupMembership :exec
 insert into app_user_group_membership (user_id, user_group_id)
 values ($1, $2);
+
+-- name: GetEffectiveSupplementalUserGroupsByID :many
+select user_group.key, user_group.name
+from app_user_effective_supplemental_group membership
+join user_group on user_group.id = membership.user_group_id
+where membership.user_id = $1
+order by user_group.key;
 
 -- name: UpdateAppUserMembershipRevision :one
 update app_user

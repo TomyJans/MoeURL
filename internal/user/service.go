@@ -170,23 +170,27 @@ func (s *Service) List(ctx context.Context, actor auth.CurrentUser, input ListIn
 
 	items := make([]UserSummary, 0, len(rows))
 	for _, row := range rows {
-		var supplementalGroups []GroupMembership
-		if err := json.Unmarshal([]byte(row.SupplementalGroups), &supplementalGroups); err != nil {
+		var memberships struct {
+			Manual []GroupMembership `json:"manual"`
+			OIDC   []GroupMembership `json:"oidc"`
+		}
+		if err := json.Unmarshal([]byte(row.SupplementalGroups), &memberships); err != nil {
 			return ListResult{}, err
 		}
-		if supplementalGroups == nil {
-			supplementalGroups = []GroupMembership{}
+		if memberships.Manual == nil {
+			memberships.Manual = []GroupMembership{}
 		}
 		items = append(items, UserSummary{
-			ID:                 uuidFromPgtype(row.ID),
-			Username:           row.Username,
-			Nickname:           row.Nickname,
-			Group:              row.GroupKey,
-			SupplementalGroups: supplementalGroups,
-			Status:             row.Status,
-			Builtin:            row.Builtin,
-			CreatedAt:          formatTime(row.CreatedAt),
-			UpdatedAt:          formatTime(row.UpdatedAt),
+			ID:                     uuidFromPgtype(row.ID),
+			Username:               row.Username,
+			Nickname:               row.Nickname,
+			Group:                  row.GroupKey,
+			SupplementalGroups:     memberships.Manual,
+			OIDCSupplementalGroups: memberships.OIDC,
+			Status:                 row.Status,
+			Builtin:                row.Builtin,
+			CreatedAt:              formatTime(row.CreatedAt),
+			UpdatedAt:              formatTime(row.UpdatedAt),
 		})
 	}
 
