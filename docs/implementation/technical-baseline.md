@@ -1124,11 +1124,13 @@ v0.12.0 自定义短码 E2E 在桌面与手机视口验证真实创建、小写�
 
 v0.24.0 真实下载验收使用隔离 Compose 账号、链接及公开 302 写出的匿名事件，不 mock 产品 API。Playwright 的 Docker-enabled webServer 环境固定 `MOEURL_ANALYTICS_COUNTRY_HEADER=X-MoeURL-E2E-Country`，仅本 runner 的公开 fixture 请求发送该头以验证已知国家；其他请求仍未知，生产 Compose 默认值不变。定向／完整运行无需手工设置国家头环境变量。完整 E2E／runner 配置与 bundle／后端／部署输入分别冻结，构建 HEAD／tag 注入和精确 image ID 另行记录，源文件相同不证明不同提交注入的制品字节相同。
 
-GitHub Actions 使用单个 `Check Code` 工作流文件。该工作流包含 9 个互相独立的并行任务：
+GitHub Actions 使用单个 `Check Code` 工作流文件，包含 11 个任务。`Backend Coverage` 与 `Frontend Coverage` 分别执行覆盖率门禁，`Test Coverage` 使用 `needs: [backend-coverage, frontend-coverage]` 等待两者后汇总结果。其余任务可独立并行。
 
 - `Lint`
 - `Typecheck`
 - `Test`
+- `Backend Coverage`
+- `Frontend Coverage`
 - `Test Coverage`
 - `Backend Security`
 - `E2E`
