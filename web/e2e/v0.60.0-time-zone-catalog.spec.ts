@@ -56,7 +56,7 @@ const test = base.extend<{ scenario: Scenario }>({
     if (errors.length) throw new AggregateError(errors, 'Catalog scenario or owned cleanup failed')
   }, { timeout: 120_000 }],
 })
-test.use({ serviceWorkers: 'block', actionTimeout: 10_000 })
+test.use({ serviceWorkers: 'block', actionTimeout: 10_000, trace: 'retain-on-failure' })
 
 for (const width of [1280, 390]) for (const language of ['zh-CN', 'en']) {
   test(`v0.60.0 searches exact catalog values without saving search text at ${width}px ${language}`, async ({ scenario }, info) => {
