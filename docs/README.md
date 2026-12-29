@@ -1,8 +1,8 @@
 # MoeURL 文档中心
 
-## 当前实施入口（2026-12-28，v0.95.0）
+## 当前实施入口（2026-12-29，v0.95.0）
 
-[v0.95.0 OIDC 自动组映射](product/scope-v0.95.0.md)及其[设计](specs/2026-12-28-v0.95.0-oidc-group-mapping-design.md)已批准。批准合同接受 ID Token 顶层 claim 的单个非空字符串或字符串数组，本地最终候选 1bee606d 的完整门禁已通过，独立终审、目标 CI、合并和发布仍待完成。v0.94.0 历史验收缺口继续保留为未完成且不阻塞本版独立实施。任务与证据边界见[计划](implementation/v0.95.0-plan.md)、[任务](implementation/v0.95.0-tasks.md)和[验收](implementation/v0.95.0-acceptance.md)。
+[v0.95.0 OIDC 自动组映射](product/scope-v0.95.0.md)及其[设计](specs/2026-12-28-v0.95.0-oidc-group-mapping-design.md)已批准。批准合同接受 ID Token 顶层 claim 的单个非空字符串或字符串数组，实现及历史本地验证已有记录。10 个历史提交已在 `feat/v0.95-oidc-group-mapping` 分支同树重签，后续 `f04e2b54` 已修正 3 项不当 coverage 豁免，OIDC 包定向业务 coverage 为 100%。本机四 worker 浏览器定向回归含 setup 共 14 项通过，全量后端、全站 E2E、独立终审、目标 CI、合并和发布仍待相应证据。v0.94.0 历史验收缺口继续保留为未完成且不阻塞本版独立实施。任务与证据边界见[计划](implementation/v0.95.0-plan.md)、[任务](implementation/v0.95.0-tasks.md)和[验收](implementation/v0.95.0-acceptance.md)。
 
 ## v0.94.0 历史状态（2026-11-29）
 

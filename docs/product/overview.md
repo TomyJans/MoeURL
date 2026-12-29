@@ -1,5 +1,9 @@
 # MoeURL 产品总览
 
+## 当前开发（2026-12-29，v0.95.0）
+
+[OIDC 自动组映射](scope-v0.95.0.md)的范围与设计已批准，实现及历史本地验证已有记录。10 个历史提交已在 `feat/v0.95-oidc-group-mapping` 分支同树重签，后续 `f04e2b54` 已修正 3 项不当 coverage 豁免，OIDC 包定向业务 coverage 为 100%。前端最终记录为 300 文件、7,427 项通过且四项 coverage 100%；本机四 worker 浏览器定向回归含 setup 共 14 项通过，全量后端、全站 E2E、独立终审、目标 CI、合并和发布仍待相应证据。运行身份与限制见[v0.95 验收](../implementation/v0.95.0-acceptance.md)。v0.94.0 历史缺口继续保持未完成且不阻塞本版独立实施，下方历史记录保留原归属。
+
 ## 当前开发（2026-11-29，v0.94.0）
 
 v0.93.0 [自定义组批量成员迁移](scope-v0.93.0.md)已由 PR #424 正常 squash 合并为 `ca25239d377900f2c681006425e1b27ed96196f4`；tree、唯一 parent、准确 CodeRabbit 无 actionable 结论、逐项归档和离线恢复均已独立核验。代码本地门禁与 PostgreSQL fallback 浏览器证据按准确 SHA 和环境记录；fallback 不代表 Goose CLI、标准 Compose／Dockerfile 或 CI。v0.93.0 未正式发布。

@@ -1,8 +1,8 @@
 # 开发进度与能力清单
 
-## 当前实施（2026-12-28，v0.95.0）
+## 当前实施（2026-12-29，v0.95.0）
 
-[v0.95.0 OIDC 自动组映射](scope-v0.95.0.md)的范围与设计已批准，实现、callback 真实 IdP 集成、完整浏览器 E2E、后端 coverage 100%、race、前端 coverage 100%、静态检查和临时容量盘点均已在本地最终候选 1bee606d 通过。Claim 合同接受经验证 ID Token 顶层的单个非空字符串或字符串数组，并按批准限制执行解析。独立终审、目标 CI、合并和发布仍未完成，整版暂不验收。v0.94.0 历史验收缺口保持未完成，且不阻塞本版独立实施；不得回填历史证据。准确任务与验收状态见[任务清单](../implementation/v0.95.0-tasks.md)和[验收记录](../implementation/v0.95.0-acceptance.md)。
+[v0.95.0 OIDC 自动组映射](scope-v0.95.0.md)的范围与设计已批准，实现、callback 真实 IdP 集成及历史本地验证已有记录。Claim 合同接受经验证 ID Token 顶层的单个非空字符串或字符串数组，并按批准限制执行解析。10 个历史提交已在 `feat/v0.95-oidc-group-mapping` 分支同树重签，原运行身份保留。后续 `f04e2b54` 已修正 3 项不当 coverage 豁免，OIDC 包定向业务 coverage 为 100%，原始 coverage 为 98.9%；全量后端结果仍待目标 CI。前端 `webfinal.log` 为 300 文件、7,427 项通过且四项 coverage 100%；本机单次 Playwright 四 worker 定向回归含 setup 共 14 项通过，覆盖 OIDC 及用户组流程。全站 E2E、独立终审、目标 CI、合并和发布仍未完成，整版暂不验收。v0.94.0 历史验收缺口保持未完成，且不阻塞本版独立实施。准确任务与验收状态见[任务清单](../implementation/v0.95.0-tasks.md)和[验收记录](../implementation/v0.95.0-acceptance.md)。
 
 ## v0.94.0 历史实施记录（2026-11-29）
 
