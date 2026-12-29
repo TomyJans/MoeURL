@@ -1,6 +1,7 @@
 import { computed, defineComponent, inject, provide, ref, type Component, type InjectionKey, type SetupContext } from 'vue'
 
 const selectToggle: InjectionKey<(value: unknown) => void> = Symbol('selectToggle')
+const closeMenu: InjectionKey<() => void> = Symbol('closeMenu')
 
 export const componentStubs: Record<string, Component> = {
   AppToasts: { template: '<div />' },
@@ -63,7 +64,17 @@ export const componentStubs: Record<string, Component> = {
   VList: { props: ['density', 'nav'], template: '<ul><slot /></ul>' },
   VListItem: {
     props: { tag: { default: 'li' }, active: Boolean, disabled: Boolean, title: String, subtitle: String, href: String, target: String },
-    template: '<component :is="tag" :disabled="disabled" :data-href="href" :data-active="active"><slot name="title">{{ title }}</slot><slot name="subtitle">{{ subtitle }}</slot><slot /><slot name="append" /></component>',
+    emits: ['click'],
+    setup(_props: Record<string, unknown>, { emit }: SetupContext) {
+      const close = inject(closeMenu, undefined)
+      /** Dispatches the row action before closing without a second bubbling Vue listener. */
+      function click(event: MouseEvent) {
+        emit('click', event)
+        close?.()
+      }
+      return { click }
+    },
+    template: '<component :is="tag" :disabled="disabled" :data-href="href" :data-active="active" @click="click"><slot name="title">{{ title }}</slot><slot name="subtitle">{{ subtitle }}</slot><slot /><slot name="append" /></component>',
   },
   VListItemTitle: { template: '<span><slot /></span>' },
   VMenu: defineComponent({
@@ -77,9 +88,10 @@ export const componentStubs: Record<string, Component> = {
         internalOpen.value = value
         emit('update:modelValue', value)
       }
+      provide(closeMenu, () => setOpen(false))
       return { open, setOpen }
     },
-    template: '<div><slot name="activator" :props="{ \'aria-haspopup\': \'menu\', \'aria-expanded\': open ? \'true\' : \'false\', onClick: () => setOpen(!open) }" /><div v-if="open" @click="setOpen(false)"><slot /></div></div>',
+    template: '<div><slot name="activator" :props="{ \'aria-haspopup\': \'menu\', \'aria-expanded\': open ? \'true\' : \'false\', onClick: () => setOpen(!open) }" /><div v-if="open"><slot /></div></div>',
   }),
   VProgressLinear: { template: '<div role="progressbar" />' },
   VSelect: {
