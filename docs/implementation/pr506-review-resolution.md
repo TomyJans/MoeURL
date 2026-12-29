@@ -82,3 +82,16 @@ Go 1.26.12 在显式 Docker Desktop Linux npipe endpoint、`MOEURL_TEST_REQUIRE_
 Node.js 26.3.0、pnpm 11.5.0 下，用户页、组页、API 与既有成员编辑相关 13 文件、273 项通过。修改的用户页、组页和 user-group API 三文件 statements 493/493、branches 444/444、functions 184/184、lines 389/389，四项 coverage 100%。准确命令与 lcov 见 `pr506-sources-ui-coverage.log` 及同名目录。typecheck、改动文件 ESLint 通过，原 global coverage 阈值保持不变。新增真实浏览器断言加入既有 OIDC mapping 场景，覆盖来源摘要、手工编辑未选中自动组和停用配置的引用阻删。此阶段仅完成 Playwright `--list`、类型与 lint，实际浏览器执行交新准确 head 的标准目标 E2E。
 
 本轮后续修复基于 `f175e412`，仅对新增变更执行相关门禁，前述 `638603ec` 的完整本地结果与 `f175e412` 的 CI 保留各自身份。两名后端 owner 与集成者分别交叉审查 SQL、数据库、前端和合同，未发现阻断项。新增 6 条意见的 GitHub 回复、关闭回执以及后续准确 head 的全部 CI 和新审查结果，继续记录于 PR #506。本文提交时不预先声明新 head 的完整 E2E 或 CI 通过。
+
+## fcdfa1c 的目标 CI 与合同回归
+
+第二轮修复候选为 `fcdfa1c87d4646445f57587bc26668174c4e6825`。[Check Code run 52468756465](https://github.com/TomyJans/MoeURL/actions/runs/52468756465) 的 Backend Coverage、Frontend Coverage、Test Coverage、Image Security、Typecheck、Lint、Build 和 Compose Smoke 成功。Backend Coverage 使用 Go 1.26.8 得到业务目标覆盖率 100.00%，前端使用 Node.js 26.15.0、pnpm 11.5.0，301 文件、7,446 项通过，四项 coverage 100%。Test 与 Backend Security 均因 `TestGroupDefaultDomainHTTPContract` 仍严格期望旧 8 字段组摘要而失败，不能将这两个 job 记为成功。
+
+组摘要合同已补入 `oidcMappingReferenceCount`，保持精确 9 字段集合，逐字段断言存在、引用数 JSON 为 `0`，并保留禁止域名默认值字段泄露的断言。Windows、Go 1.26.12、Docker PostgreSQL 18 下，在 `GOTOOLCHAIN=local`、`MOEURL_TEST_REQUIRE_DOCKER=1`、`DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEngine` 配置执行 `go test ./internal/app -run '^TestGroupDefaultDomainHTTPContract$' -count=1`，5.485 秒通过、退出码 0。日志为 `pr506-http-contract-green.log`。相似严格字段长度和用户摘要合同已检查，未发现另一处遗漏。
+
+该候选的完整 E2E 运行 558 项，557 项通过、1 项失败，耗时 25.9 分钟。唯一失败是既有 `v0.63.0-target-host-allowlist.spec.ts` 的英文 390 px 场景，首次管理员访问配置等待 `Target URL` 输入框超时。产物已显示个人访问配置循环完成，失败快照停在全站短链列表，没有打开配置对话框。此时根因尚未确定，不能据此声明全套 E2E 通过或随意放宽断言。
+
+当前 558 项测试清单与 CI 的完整计数、唯一失败列表已逐项口径核对，包含 `v0.7.0-oidc-login.spec.ts` 的 OIDC mapping 场景且没有跳过项。因此该场景及第二轮新增的来源摘要、手工编辑未选中自动来源组、停用 Provider 配置引用阻删断言已在真实目标 CI 通过。原日志保留于 `pr506-fcdf-e2e-failed.log`，测试清单为 `pr506-fcdf-e2e-inventory.json`。[测试产物 18124707140](https://github.com/TomyJans/MoeURL/actions/runs/52468756465/artifacts/18124707140) 为 153,290,499 bytes，下载后 SHA-256 与上传回执一致，为 `C663429FF68786F9FFA231E9AC36394584C914924BE54A20790D9CA404134ED8`。`playwright-report` 步骤因没有文件而跳过，实际上传的是 `playwright-test-results`，不能把步骤成功误写成 HTML report 已上传。
+
+此候选的 Codex 摘要准确覆盖 `fcdfa1c`，结果为 completed、没有 findings 或 unresolved findings。CodeRabbit 首次因试用限流得到 neutral，冷却后仅请求一次复审，后续 check 成功且明确覆盖同一 SHA，没有新 actionable comments。两轮共 15 条行内线程均已逐条回复并 resolve。后续合同修复提交仍须独立等待其准确 HEAD 的全部目标 CI 与新审查，本记录不预先宣称通过。
+既有 v0.63 原断言、10 秒动作时限与产品行为保持不变，仅在该文件启用失败时保留 trace，使下一轮真实运行能够提供菜单与对话框时序。该文件 ESLint 与 Playwright 测试发现通过，分别保留于 "pr506-v063-diagnostic-lint.log" 与 "pr506-v063-diagnostic-list.log"。未凭静态竞态候选推断本次根因。
