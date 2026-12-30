@@ -1,9 +1,13 @@
-import { cleanup, fireEvent, screen } from '@testing-library/vue'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/vue'
 import { afterEach, expect, it, vi } from 'vitest'
-import { batchAlice, mountBatchMembership } from '@/test/user-batch-group'
+import { setImmediate } from 'node:timers'
+import { batchAlice, batchManager, membershipResponse, mountBatchMembership } from '@/test/user-batch-group'
+
+const navigation = vi.hoisted(() => ({ replace: vi.fn() }))
+vi.mock('vue-router', async importOriginal => ({ ...await importOriginal<typeof import('vue-router')>(), useRouter: () => ({ replace: navigation.replace }) }))
 
 let view: ReturnType<typeof mountBatchMembership> | undefined
-afterEach(() => { cleanup(); view?.client.clear(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); view?.client.clear(); vi.unstubAllGlobals(); navigation.replace.mockReset() })
 
 for (const sample of [
   { locale: 'en' as const, more: 'More actions', notice: 'Resetting the password signs this account out on all devices and cancels pending identity links.' },
@@ -17,3 +21,55 @@ for (const sample of [
     expect(view.state.writes).toHaveLength(0)
   })
 }
+
+/** Supplies a real page and one controllable HTTP response without replacing identity handling. */
+async function startReset(self = true) {
+  let complete!: (response: Response) => void
+  const response = new Promise<Response>(resolve => { complete = resolve })
+  const target = self ? { ...batchAlice, ...batchManager, builtin: false, status: 'active' as const, supplementalGroups: [] } : batchAlice
+  view = mountBatchMembership({ users: [target], overrides: { '/api/v1/admin/user/reset-password': () => response } })
+  await screen.findByText(target.username)
+  await fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+  await fireEvent.update(screen.getByLabelText('New password'), 'replacement-password')
+  await fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+  await waitFor(() => expect(view!.state.writes).toHaveLength(1))
+  return { complete, response }
+}
+
+it('retires the current identity and navigates to login after an administrator resets their own password', async () => {
+  const pending = await startReset()
+  pending.complete(membershipResponse({ reset: true }))
+  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login?redirect=/admin/user'))
+  expect(view!.client.getQueryData(['auth', 'me'])).toMatchObject({ user: { id: '', group: 'guest', permissions: [] } })
+  expect(view!.state.requests.filter(path => path.startsWith('/api/v1/admin/user/list?'))).toHaveLength(1)
+})
+
+it('keeps the administrator signed in after resetting another account', async () => {
+  const pending = await startReset(false)
+  pending.complete(membershipResponse({ reset: true }))
+  await waitFor(() => expect(view!.state.requests.filter(path => path.startsWith('/api/v1/admin/user/list?'))).toHaveLength(2))
+  expect(view!.client.getQueryData(['auth', 'me'])).toEqual({ user: batchManager })
+  expect(navigation.replace).not.toHaveBeenCalled()
+})
+
+for (const sameAccount of [false, true]) {
+  it('ignores late self-reset success after ' + (sameAccount ? 'the same account enters a new login epoch' : 'another account signs in'), async () => {
+    const pending = await startReset()
+    const next = sameAccount ? { ...batchManager } : { ...batchManager, id: batchAlice.id, username: 'replacement-admin' }
+    view!.client.setQueryData(['auth', 'me'], { user: { id: '', username: 'guest', group: 'guest', permissions: [] } })
+    view!.client.setQueryData(['auth', 'me'], { user: next })
+    pending.complete(membershipResponse({ reset: true }))
+    await pending.response
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(view!.client.getQueryData(['auth', 'me'])).toEqual({ user: next })
+    expect(navigation.replace).not.toHaveBeenCalled()
+  })
+}
+
+it('keeps the current identity when a self-reset fails', async () => {
+  const pending = await startReset()
+  pending.complete(membershipResponse(null, 900000))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Reset password' })).toHaveProperty('disabled', false))
+  expect(view!.client.getQueryData(['auth', 'me'])).toEqual({ user: batchManager })
+  expect(navigation.replace).not.toHaveBeenCalled()
+})

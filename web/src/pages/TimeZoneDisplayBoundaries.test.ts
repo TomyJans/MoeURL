@@ -22,7 +22,7 @@ const range = { startDate: '2025-12-26', endDate: '2026-01-01', timeZone: 'UTC' 
 const version = '2026-11-01T00:00:00.123456789Z'
 const locale = ref('en-US')
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale, t: (key: string, params?: Record<string, string>) => params ? key + ' ' + Object.values(params).join(' ') : key }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/link/00000000-0000-4000-8000-000000000001/analytics', params: { shortLinkId: '00000000-0000-4000-8000-000000000001' } }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ path: '/link/00000000-0000-4000-8000-000000000001/analytics', params: { shortLinkId: '00000000-0000-4000-8000-000000000001' } }) }))
 vi.mock('vuetify', () => ({ useTheme: () => ({ global: { current: { value: { colors: { primary: 'blue', 'on-surface-variant': 'black', outline: 'gray' } } } } }) }))
 vi.mock('chart.js', () => ({ Chart: class { static register() {} destroy() {} }, LineController: class {}, LineElement: class {}, PointElement: class {}, LinearScale: class {}, CategoryScale: class {}, Tooltip: class {} }))
 vi.mock('@/entities/short-link/api', () => ({ getShortLinkOverview: vi.fn(), listShortLinks: vi.fn(), getShortLinkStatistics: vi.fn(), getAdminShortLinkStatistics: vi.fn() }))

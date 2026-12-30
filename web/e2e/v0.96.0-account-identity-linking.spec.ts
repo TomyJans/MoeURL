@@ -203,10 +203,16 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
     const adminContext = await browser.newContext({ baseURL: info.project.use.baseURL, locale, viewport: { width, height: 900 }, serviceWorkers: 'block' })
     const otherDevice = await browser.newContext({ baseURL: info.project.use.baseURL, serviceWorkers: 'block' })
     const adminPage = await adminContext.newPage()
-    let release!: () => void, arrived!: () => void
+    let release!: () => void, arrived!: () => void, completed!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     const ready = new Promise<void>(resolve => { arrived = resolve })
-    await page.route(`${authorizationEndpoint}?**`, async route => { arrived(); await gate; await route.continue() })
+    let routeArrived = false
+    const done = new Promise<void>(resolve => { completed = resolve })
+    await page.route(`${authorizationEndpoint}?**`, async route => {
+      routeArrived = true
+      arrived()
+      try { await gate; await route.continue() } finally { completed() }
+    })
     try {
       await page.setViewportSize({ width, height: 900 })
       await page.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
@@ -229,8 +235,14 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
       const reset = adminPage.waitForResponse(value => new URL(value.url()).pathname === '/api/v1/admin/user/reset-password')
       await actions.getByRole('button', { name: locale === 'en' ? 'Reset password' : '重置密码', exact: true }).click()
       expect(await (await reset).json()).toMatchObject({ code: 0 })
-      expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401)
-      expect((await otherDevice.request.get('/api/v1/auth/me')).status()).toBe(401)
+      for (const api of [page.request, otherDevice.request]) {
+        const me = await api.get('/api/v1/auth/me')
+        expect(me.status()).toBe(200)
+        expect(await me.json()).toEqual({ code: 0, message: 'OK', data: { user: { id: '', username: 'guest', nickname: 'Guest', group: 'guest', permissions: [], supplementalGroups: [] } }, meta: {} })
+        const protectedResponse = await api.get('/api/v1/account/oidc/identities', { headers: { 'X-MoeURL-Expected-User-ID': account.id } })
+        expect(protectedResponse.status()).toBe(401)
+        expect(await protectedResponse.json()).toMatchObject({ code: 110101 })
+      }
       expect((await current(adminPage)).username).toBe(e2eAdminUsername)
       release()
       await expect(page).toHaveURL(url => url.pathname === '/login')
@@ -239,10 +251,39 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
       expect((await current(page)).id).toBe(account.id)
     } finally {
       release()
+      if (routeArrived) await done
       await page.unroute(`${authorizationEndpoint}?**`)
       await adminContext.close()
       await otherDevice.close()
     }
+  })
+}
+
+for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
+  test(`administrator self password reset returns to login ${locale} ${width}`, async ({ page, scenario }, info) => {
+    const username = `self-reset-${randomBytes(6).toString('hex')}`
+    const created = await post<{ user: Account }>(scenario.admin, '/api/v1/admin/user/create', { username, password, nickname: 'Self reset fixture', groupKey: 'admin', status: 'active' })
+    scenario.accounts.push(created.user)
+    const replacement = 'replacement self-reset password'
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
+    await login(page, created.user)
+    await page.goto('/admin/user')
+    const target = page.getByTestId('console-user-row').filter({ hasText: username })
+    await target.getByRole('button', { name: locale === 'en' ? 'More actions' : '更多操作', exact: true }).click()
+    const actions = page.getByTestId('console-user-actions')
+    await actions.getByLabel(locale === 'en' ? 'New password' : '新密码', { exact: true }).fill(replacement)
+    const reset = page.waitForResponse(value => new URL(value.url()).pathname === '/api/v1/admin/user/reset-password')
+    await actions.getByRole('button', { name: locale === 'en' ? 'Reset password' : '重置密码', exact: true }).click()
+    expect(await (await reset).json()).toMatchObject({ code: 0 })
+    await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('redirect') === '/admin/user')
+    await expect(page.getByTestId('console-page-admin-users')).toHaveCount(0)
+    await expect(page.getByLabel(/^(账号|Username)$/, { exact: true })).toBeVisible()
+    expect((await current(page)).group).toBe('guest')
+    await expectNoHorizontalOverflow(page)
+    await screenshot(page, info, `self-password-reset-${locale}-${width}`)
+    await login(page, created.user, replacement)
+    expect((await current(page)).id).toBe(created.user.id)
   })
 }
 
