@@ -162,8 +162,9 @@ async function submit() {
       }
     } finally { result.authorizationUrl = '' }
   } catch (error) {
-    if (request !== sequence || !identity.isCurrent(owner) || !eligible.value) return
+    if (!identity.isCurrent(owner) || !eligible.value) return
     if (error instanceof ApiClientError && error.code === 401) { await expireSession(); return }
+    if (request !== sequence) return
     const code = error instanceof ApiClientError ? error.code : 0
     const messages: Record<number, string> = { 100001: 'invalid', 110101: 'wrongPassword', 110103: 'rateLimited', 110105: 'passwordRequired', 120001: 'notAllowed', 340101: 'unavailable', 340106: 'conflict', 340107: 'notAllowed', 340104: 'unavailable' }
     toast.error(t(`oidcIdentityLink.${messages[code] ?? 'failed'}`))

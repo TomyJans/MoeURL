@@ -304,3 +304,29 @@ async function get<T>(api: APIRequestContext, path: string): Promise<T> {
 async function screenshot(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' })
 }
+
+for (const width of [1440, 390]) {
+  test('a cancelled start receives a real expired-session 401 and retires its current identity ' + width, async ({ page, scenario }) => {
+    const account = await scenario.account(), provider = await scenario.provider()
+    await page.setViewportSize({ width, height: 900 })
+    await login(page, account)
+    let release!: () => void, arrived!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const ready = new Promise<void>(resolve => { arrived = resolve })
+    const pattern = '**/api/v1/account/oidc/' + provider.key + '/link/start'
+    await page.route(pattern, async route => { arrived(); await gate; await route.continue() })
+    try {
+      await begin(page, provider.key); await confirm(page)
+      await ready
+      await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await post(scenario.admin, '/api/v1/admin/user/update', { id: account.id, nickname: account.nickname, status: 'disabled' })
+      const response = page.waitForResponse(value => new URL(value.url()).pathname.endsWith('/link/start'))
+      release()
+      expect((await response).status()).toBe(401)
+      await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('redirect') === '/profile')
+      await expect(page.getByLabel('账号', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('profile-page')).toHaveCount(0)
+    } finally { release(); await page.unroute(pattern) }
+  })
+}

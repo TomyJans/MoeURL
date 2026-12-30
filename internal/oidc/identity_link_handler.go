@@ -124,7 +124,7 @@ func decodeIdentityLinkStart(w http.ResponseWriter, r *http.Request) (string, er
 	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return "", ErrInvalidInput
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil || !utf8.Valid(body) || !validJSONSurrogatePairs(body) {
 		return "", ErrInvalidInput
 	}

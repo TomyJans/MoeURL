@@ -1242,7 +1242,7 @@ Task 2 新增 Goose `00053_oidc_identity_link_attempt.sql` 与 `queries/oidc_ide
 
 ## v0.96.0 后端本人绑定基线
 
-Task 3 新增 `GET /api/v1/account/oidc/identities`、`POST /api/v1/account/oidc/{providerKey}/link/start` 和独立 `GET /api/v1/account/oidc/{providerKey}/link/callback`。前两个入口强制单个规范 UUID 的 expected-user header，回调通过已消费 attempt、准确原始 Session Cookie 和浏览器证明识别本人。全部入口使用 no-store，开始只接受 8 KiB 内的严格单对象 JSON。内部 Start 的四字段均禁止 JSON 序列化，处理器仅公开 authorizationUrl／expiresAt 两字段。
+Task 3 新增 `GET /api/v1/account/oidc/identities`、`POST /api/v1/account/oidc/{providerKey}/link/start` 和独立 `GET /api/v1/account/oidc/{providerKey}/link/callback`。前两个入口强制单个规范 UUID 的 expected-user header，回调通过已消费 attempt、准确原始 Session Cookie 和浏览器证明识别本人。全部入口使用 no-store，开始只接受 32 KiB 内的严格单对象 JSON，容纳 4096 UTF-8 字节原始密码的最坏 JSON 转义与对象包装，解码后的密码长度上限保持 4096 字节。内部 Start 的四字段均禁止 JSON 序列化，处理器仅公开 authorizationUrl／expiresAt 两字段。
 
 绑定使用独立 16 个 start 和 8 个 callback 槽位，操作期限为 10 秒。密码证明复用同一个 `auth.Service`，事务外完成；最终事务依次锁 Provider、外部身份 advisory、本人和准确 Session。只创建 `external_identity` 及同事务固定元数据审计，同本人重放为 no-op，不写组、账号资料或 Session。只有身份插入的唯一约束错误映射统一冲突，审计存储错误保留基础设施分类。
 

@@ -799,3 +799,5 @@ Task 2 使用独立的 `oidc_identity_link_attempt` 临时表保存本人、准�
 Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任限定在实际导航到本地授权端点的隔离上下文，具体为 v0.7、v0.31 和 v0.96 的规格上下文，以及 v0.9 显式创建的 visitorContext。v0.9 的管理员 page 和 restoredContext 保持默认证书校验。初版只覆盖 v0.7 与 v0.96，遗漏两份旧规格的 3 个场景，独立审查 M1 经真实 RED 后完成定向修复，准确证据见验收第 9.1 节。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。
 
 Task 5 的标准 Compose 首轮在 Windows 宿主四份只读文件挂载创建阶段达到原 600 秒启动上限，浏览器尚未开始。测试 IdP 因此改用专用 `web/e2e/Dockerfile.oidc`，以最小 context COPY 原四份公开测试资产。首个 webServer 先构建一次本轮共享 fixture 镜像，四个隔离 Compose project 随后使用同一镜像启动各自的 IdP 容器。应用已预构建时不重新编译应用，默认路径仍构建各自应用。启动 helper 保持原清理、错误传播及原有超时，生产 Dockerfile 和业务断言保持原规则。
+
+绑定 start 的有界 JSON 正文上限使用 32 KiB，容纳 4096 UTF-8 字节原始密码最坏六倍转义与对象包装，解码后的 4096 字节上限及严格 Unicode／JSON 检查保持。前端取消只使该次操作的导航和普通反馈失效，同一 userId 与登录 epoch 的迟到 401 仍调用既有身份恢复；换账号或同账号新登录 epoch 的旧响应继续隔离。

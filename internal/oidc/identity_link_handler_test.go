@@ -155,3 +155,37 @@ func TestIdentityLinkHandlerStartMissingExpectedHeader(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"code":100001`)
 	require.Empty(t, w.Result().Cookies())
 }
+
+// TestIdentityLinkStartEscapedPasswordBoundary preserves the complete legacy byte range after JSON escaping.
+func TestIdentityLinkStartEscapedPasswordBoundary(t *testing.T) {
+	for _, tc := range []struct{ name, password string }{
+		{"backslashes", strings.Repeat("\\", 4096)},
+		{"control bytes", strings.Repeat("\x00", 4096)},
+		{"escaped HTML ASCII", strings.Repeat("<", 4096)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]string{"currentPassword": tc.password})
+			require.NoError(t, err)
+			require.Greater(t, len(raw), 8<<10)
+			require.Less(t, len(raw), 32<<10)
+			got, err := decodeIdentityLinkStart(httptest.NewRecorder(), linkRequest(t, "POST", "/", string(raw)))
+			require.NoError(t, err)
+			require.Equal(t, tc.password, got)
+		})
+	}
+	t.Run("explicit Unicode ASCII escapes", func(t *testing.T) {
+		raw := "{\"currentPassword\":\"" + strings.Repeat("\\u0061", 4096) + "\"}"
+		got, err := decodeIdentityLinkStart(httptest.NewRecorder(), linkRequest(t, "POST", "/", raw))
+		require.NoError(t, err)
+		require.Equal(t, strings.Repeat("a", 4096), got)
+	})
+	t.Run("bounded body", func(t *testing.T) {
+		raw := "{\"currentPassword\":\"x\"}"
+		raw += strings.Repeat(" ", (32<<10)-len(raw))
+		got, err := decodeIdentityLinkStart(httptest.NewRecorder(), linkRequest(t, "POST", "/", raw))
+		require.NoError(t, err)
+		require.Equal(t, "x", got)
+		_, err = decodeIdentityLinkStart(httptest.NewRecorder(), linkRequest(t, "POST", "/", raw+" "))
+		require.ErrorIs(t, err, ErrInvalidInput)
+	})
+}

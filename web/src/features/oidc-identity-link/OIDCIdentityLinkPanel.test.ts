@@ -307,3 +307,48 @@ it.each(['unmount', 'new-login'] as const)('a delayed session cleanup cannot rou
   gate.resolve(); await gate.promise; await nextTick()
   expect(state.replace).not.toHaveBeenCalled()
 })
+
+it.each(['current-login', 'same-user-relogin', 'different-user'] as const)('handles a cancelled start 401 only for its exact current identity %s', async outcome => {
+  const request = deferred<{ authorizationUrl: string; expiresAt: string }>()
+  vi.mocked(startOIDCIdentityLink).mockReturnValue(request.promise)
+  const { client, rerender, emitted } = mount()
+  await open(); await fill(); await submit()
+  const input = vi.mocked(startOIDCIdentityLink).mock.calls[0]![2]
+  await fireEvent.click(screen.getByText('oidcIdentityLink.cancel'))
+  expect(input.currentPassword).toBe('')
+  if (outcome !== 'current-login') {
+    identity(client, '')
+    const userId = outcome === 'same-user-relogin' ? alice : bob
+    identity(client, userId)
+    await rerender({ userId, active: true })
+  }
+  request.reject(new ApiClientError(401, 'private detail'))
+  await request.promise.catch(() => undefined)
+  await nextTick()
+  if (outcome === 'current-login') {
+    await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/login?redirect=/profile'))
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({ user: { group: 'guest' } })
+    expect(emitted().sessionRevoked).toHaveLength(1)
+  } else {
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({ user: { id: outcome === 'same-user-relogin' ? alice : bob } })
+    expect(state.replace).not.toHaveBeenCalled()
+    expect(emitted().sessionRevoked).toBeUndefined()
+  }
+  expect(navigateOIDCIdentityLink).not.toHaveBeenCalled()
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('ignores ordinary start feedback after cancellation while keeping the current identity', async () => {
+  const request = deferred<{ authorizationUrl: string; expiresAt: string }>()
+  vi.mocked(startOIDCIdentityLink).mockReturnValue(request.promise)
+  const { client } = mount()
+  await open(); await fill(); await submit()
+  await fireEvent.click(screen.getByText('oidcIdentityLink.cancel'))
+  request.reject(new ApiClientError(110101, 'private detail'))
+  await request.promise.catch(() => undefined)
+  await nextTick()
+  expect(client.getQueryData(['auth', 'me'])).toMatchObject({ user: { id: alice } })
+  expect(state.replace).not.toHaveBeenCalled()
+  expect(navigateOIDCIdentityLink).not.toHaveBeenCalled()
+  expect(toast.error).not.toHaveBeenCalled()
+})
