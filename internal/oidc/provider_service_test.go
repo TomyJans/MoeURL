@@ -58,7 +58,7 @@ func TestProviderServiceCreateValidatesAuthorizationDiscoveryAndSecretStorage(t 
 	if string(created.AllowedEmailDomains) != `["example.com"]` {
 		t.Fatalf("stored domains = %s", created.AllowedEmailDomains)
 	}
-	if result.Provider.Key != "company" || !result.Provider.ClientSecretConfigured || result.Provider.CallbackURL != "https://links.example.com/api/v1/auth/oidc/company/callback" {
+	if result.Provider.Key != "company" || !result.Provider.ClientSecretConfigured || result.Provider.CallbackURL != "https://links.example.com/api/v1/auth/oidc/company/callback" || result.Provider.LinkCallbackURL != "https://links.example.com/api/v1/account/oidc/company/link/callback" {
 		t.Fatalf("create result = %#v", result)
 	}
 }

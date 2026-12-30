@@ -22,7 +22,7 @@ const provider = {
   clientSecretConfigured: true,
   allowedEmailDomains: ['example.com'],
   enabled: true,
-  callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback',
+  callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback', linkCallbackUrl: 'https://links.example.com/api/v1/account/oidc/company/link/callback',
   updatedAt: '2026-09-11T00:00:00Z',
 }
 
@@ -104,4 +104,9 @@ describe('OIDC API', () => {
 
     await expect(listOIDCProviders()).rejects.toBeTruthy()
   })
+})
+
+it.each([undefined, 'invalid', null])('requires a valid distinct binding callback in strict provider DTO %#', async linkCallbackUrl => {
+  vi.mocked(apiGet).mockResolvedValue({ code: 0, message: 'OK', meta: {}, data: { providers: [{ ...provider, linkCallbackUrl }] } })
+  await expect(listOIDCProviders()).rejects.toBeTruthy()
 })

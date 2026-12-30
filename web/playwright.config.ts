@@ -20,6 +20,7 @@ const composeProjectNames = e2eEnvironments.map((_, index) =>
 const browserChannel = process.env.MOEURL_E2E_BROWSER_CHANNEL?.trim() || detectFallbackBrowserChannel()
 const skipDockerCompose = shouldSkipDockerCompose()
 const buildSource = loadBuildSource(resolve(process.cwd(), '..'))
+const configuredOIDCImage = process.env.MOEURL_E2E_OIDC_IMAGE?.trim()
 const browserUse = {
   ...devices['Desktop Chrome'],
   channel: browserChannel,
@@ -91,17 +92,19 @@ const servers = e2eEnvironments.map(({ baseURL, port, oidcPort }, index) => {
         url: `${baseURL}/api/v1/health`,
       }
     : {
-        command:
-          'node -e "const { execFileSync } = require(\'node:child_process\'); const project = process.env.MOEURL_E2E_COMPOSE_PROJECT; const args = [\'compose\', \'-p\', project, \'-f\', \'docker-compose.yml\', \'-f\', \'docker-compose.e2e.yml\']; execFileSync(\'docker\', [...args, \'down\', \'-v\'], { stdio: \'inherit\' }); execFileSync(\'docker\', [...args, \'up\', process.env.MOEURL_E2E_APP_IMAGE ? \'--no-build\' : \'--build\'], { stdio: \'inherit\' });"',
+        command: 'node web/scripts/e2e-compose-start.mjs',
         cwd: '..',
         env: {
           MOEURL_E2E_COMPOSE_PROJECT: composeProjectNames[index]!,
+          MOEURL_E2E_OIDC_IMAGE: configuredOIDCImage || `${composeProjectNames[index]}-oidc-test`,
+          MOEURL_E2E_BUILD_OIDC: configuredOIDCImage ? '0' : '1',
           MOEURL_ENV: 'development',
           MOEURL_ANALYTICS_COUNTRY_HEADER: 'X-MoeURL-E2E-Country',
           MOEURL_HTTP_PORT: port,
           MOEURL_POSTGRES_PASSWORD: e2ePostgresPassword,
           MOEURL_DATABASE_URL: e2eDatabaseURL,
           MOEURL_E2E_OIDC_PORT: oidcPort,
+          MOEURL_E2E_OIDC_HTTPS_PORT: String(Number(oidcPort) + 1000),
           MOEURL_PUBLIC_BASE_URL: baseURL,
           MOEURL_OIDC_ENCRYPTION_KEY: oidcEncryptionKey,
           MOEURL_BUILD_COMMIT: buildSource.commit,

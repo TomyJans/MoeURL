@@ -1,13 +1,18 @@
 import { Buffer } from 'node:buffer'
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { createServer } from 'node:http'
+import { createServer as createHTTPSServer } from 'node:https'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { URLSearchParams } from 'node:url'
 
 import { clientCredentials } from './oidc-client-auth.mjs'
 
 const port = Number.parseInt(process.env.OIDC_PORT ?? '19000', 10)
+const httpsPort = Number(process.env.OIDC_HTTPS_PORT ?? port + 1000)
+if (!Number.isInteger(httpsPort) || httpsPort < 1 || httpsPort > 65535 || httpsPort === port) throw new Error('Invalid isolated OIDC HTTPS port')
 const issuer = `http://127.0.0.1:${port}`
+const authorizationEndpoint = `https://127.0.0.1:${httpsPort}/authorize`
 const clientSecret = 'e2e-client-secret'
 const keyID = 'moeurl-e2e-key'
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -20,12 +25,12 @@ const identities = {
   'moeurl-group-mapped': { sub: 'group-mapped-subject', email: 'group-mapped@example.com', email_verified: true, name: 'Mapped OIDC Person', groups: ['e2e-support', 'unmapped-value', 'e2e-support'] },
 }
 
-createServer(async (request, response) => {
+async function handle(request, response) {
   const url = new URL(request.url ?? '/', issuer)
   if (request.method === 'GET' && url.pathname === '/.well-known/openid-configuration') {
     return json(response, 200, {
       issuer,
-      authorization_endpoint: `${issuer}/authorize`,
+      authorization_endpoint: authorizationEndpoint,
       token_endpoint: `${issuer}/token`,
       jwks_uri: `${issuer}/jwks`,
       response_types_supported: ['code'],
@@ -48,6 +53,13 @@ createServer(async (request, response) => {
       return json(response, 400, { error: 'invalid_request' })
     }
     const identity = { ...identities[clientID] }
+    if (request.headers.cookie?.split(/;\s*/).includes('moeurl_e2e_cancel=1')) {
+      const callback = new URL(redirectURI)
+      callback.searchParams.set('state', state)
+      callback.searchParams.set('error', 'access_denied')
+      response.writeHead(302, { location: callback.toString(), 'cache-control': 'no-store' })
+      return response.end()
+    }
     if (clientID === 'moeurl-group-mapped') {
       const groupClaim = request.headers.cookie?.split(/;\s*/).find(cookie => cookie.startsWith('moeurl_e2e_group_claim='))?.split('=')[1]
       if (groupClaim === 'unknown') identity.groups = ['unmapped-value']
@@ -84,7 +96,27 @@ createServer(async (request, response) => {
     return json(response, 200, { access_token: 'opaque-e2e-token', token_type: 'Bearer', expires_in: 300, id_token: idToken })
   }
   return json(response, 404, { error: 'not_found' })
-}).listen(port, '0.0.0.0')
+}
+
+const httpServer = createServer(handle)
+const httpsServer = createHTTPSServer({
+  key: readFileSync(new URL('./certs/oidc-test-key.pem', import.meta.url)),
+  cert: readFileSync(new URL('./certs/oidc-test-cert.pem', import.meta.url)),
+}, handle)
+function closeListeners() {
+  httpServer.closeAllConnections()
+  httpsServer.closeAllConnections()
+  httpServer.close()
+  httpsServer.close()
+}
+for (const server of [httpServer, httpsServer]) server.once('error', () => {
+  process.stderr.write('OIDC fixture listener failed\n')
+  process.exitCode = 1
+  closeListeners()
+})
+httpServer.listen(port, '0.0.0.0')
+httpsServer.listen(httpsPort, '0.0.0.0')
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, closeListeners)
 
 function jwt(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: keyID, typ: 'JWT' })).toString('base64url')

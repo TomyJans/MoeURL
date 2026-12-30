@@ -80,7 +80,7 @@ const company: OIDCProvider = {
   allowedEmailDomains: ['example.com'],
   groupMapping: { enabled: true, claimName: 'groups', mappings: [] },
   enabled: true,
-  callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback',
+  callbackUrl: 'https://links.example.com/api/v1/auth/oidc/company/callback', linkCallbackUrl: 'https://links.example.com/api/v1/account/oidc/company/link/callback',
   updatedAt: '2026-09-11T00:00:00Z',
 }
 const team: OIDCProvider = {
@@ -88,7 +88,7 @@ const team: OIDCProvider = {
   id: '00000000-0000-0000-0000-000000000702',
   key: 'team',
   displayName: 'Team SSO',
-  callbackUrl: 'https://links.example.com/api/v1/auth/oidc/team/callback',
+  callbackUrl: 'https://links.example.com/api/v1/auth/oidc/team/callback', linkCallbackUrl: 'https://links.example.com/api/v1/account/oidc/team/link/callback',
 }
 
 function mountPage(stubs = componentStubs) {
@@ -704,4 +704,13 @@ describe('AdminAuthenticationPage', () => {
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     expect(updateOIDCProvider).not.toHaveBeenCalled()
   })
+})
+
+it('displays both callback URIs and the additional IdP registration instruction', async () => {
+  mountPage()
+  await screen.findByText(company.callbackUrl)
+  expect(screen.getByText(company.linkCallbackUrl)).toBeTruthy()
+  expect(screen.getByText('oidc.linkCallbackNote')).toBeTruthy()
+  expect(screen.getByText('oidc.loginCallback')).toBeTruthy()
+  expect(screen.getByText('oidc.linkCallback')).toBeTruthy()
 })

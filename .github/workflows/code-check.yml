@@ -284,11 +284,16 @@ jobs:
         env:
           MOEURL_E2E_BROWSER_CHANNEL: chrome
         run: |
+          pnpm test:e2e-compose
+          node --test scripts/e2e-oidc-provider.runtime.mjs
           pnpm test:e2e-routing
           pnpm test:e2e-cleanup
 
       - name: Build shared E2E application image
         run: docker build --tag moeurl-e2e:ci --build-arg "MOEURL_BUILD_COMMIT=$GITHUB_SHA" .
+
+      - name: Build shared E2E OIDC image
+        run: docker build --tag moeurl-e2e-oidc:ci --file web/e2e/Dockerfile.oidc web/e2e
 
       - name: Run E2E
         working-directory: web
@@ -296,6 +301,7 @@ jobs:
           MOEURL_E2E_BROWSER_CHANNEL: chrome
           MOEURL_E2E_COMPOSE_PROJECT: moeurl-e2e-ci-${{ github.run_id }}-${{ github.run_attempt }}
           MOEURL_E2E_APP_IMAGE: moeurl-e2e:ci
+          MOEURL_E2E_OIDC_IMAGE: moeurl-e2e-oidc:ci
           MOEURL_E2E_WORKERS: "4"
         run: pnpm test:e2e --workers=4
 

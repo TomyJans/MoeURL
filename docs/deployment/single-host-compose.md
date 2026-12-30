@@ -144,6 +144,8 @@ PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
 printf '%s/api/v1/auth/oidc/<provider-key>/callback\n' "$PUBLIC_BASE_URL"
 ```
 
+v0.96.0 的本人绑定使用独立回调。升级到含该后端的版本时，在同一个 IdP 客户端追加 `${PUBLIC_BASE_URL}/api/v1/account/oidc/{providerKey}/link/callback`，并保留原登录回调 `${PUBLIC_BASE_URL}/api/v1/auth/oidc/{providerKey}/callback`。两个地址均使用上一步已去除末尾斜杠、保留非默认 HTTPS 端口的 `PUBLIC_BASE_URL`。将占位提供商 key 替换为实际值。管理 API 的 `linkCallbackUrl` 和 `callbackUrl` 分别给出这两个地址。管理页面并列显示“登录回调 URI”和“账号绑定回调 URI”，并提示在同一 IdP 客户端追加允许 URI。两个入口共用既有部署密钥，绑定回调的日志同样只记录路径。
+
 反向代理必须保留外部 HTTPS 地址语义。OIDC callback 的访问日志不得记录查询参数，公开工单和调试日志同样不得包含 `code` 或 `state`；只记录请求方法、路径、状态码和必要的运维字段。MoeURL 只使用配置的公共地址生成 callback，不信任请求 `Host`。`ValidateEnabledProviderRuntime` 通过 `SecretBox.Open` 解密已启用 provider 的 `ClientSecretCiphertext`；原始 `MOEURL_OIDC_ENCRYPTION_KEY` 不可用时，没有受支持的在线绕过流程。要保留既有 provider 和 `external_identity`，唯一受支持的恢复路径是从受保护备份恢复原始密钥；数据库恢复时必须同时恢复该密钥，详见 [PostgreSQL 备份与隔离恢复](backup-and-restore.md)。
 
 ## 5. 外部 TLS 反向代理
@@ -214,16 +216,16 @@ server {
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
     }
 
-    location ~ ^/api/v1/auth/oidc/[^/]+/start$ {
+    location ~ ^/api/v1/(auth/oidc/[^/]+|account/oidc/[^/]+/link)/start$ {
         limit_req zone=moeurl_oidc_start burst=10 nodelay;
         proxy_pass http://127.0.0.1:8080;
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
     }
 
-    location ~ ^/api/v1/auth/oidc/[^/]+/callback$ {
+    location ~ ^/api/v1/(auth/oidc/[^/]+|account/oidc/[^/]+/link)/callback$ {
         limit_req zone=moeurl_oidc_callback burst=10 nodelay;
         access_log /var/log/nginx/access.log moeurl_path_only;
-        error_log /var/log/nginx/error.log crit;
+        error_log /dev/null emerg;
         proxy_pass http://127.0.0.1:8080;
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
     }
@@ -234,6 +236,8 @@ server {
     }
 }
 ```
+
+登录和绑定 callback 的共享 `location` 将 Nginx 错误日志写入 `/dev/null`，避免代理错误详情附带含 `code`、`state` 的原始请求行。仅提高日志等级仍可能保留这类请求行。该设置会丢弃这两个 callback 的 Nginx 代理错误详情，Nginx 层诊断依赖 path-only 访问日志中的状态码。应用仍保留不含敏感值的安全分类日志。其他路由的错误日志保持原配置。
 
 `/etc/nginx/snippets/moeurl-proxy-headers.conf`：
 
@@ -274,6 +278,8 @@ map $geoip2_data_country_code $moeurl_country_code {
 - `POST /go/*/unlock`
 - `GET /api/v1/auth/oidc/*/start`
 - `GET /api/v1/auth/oidc/*/callback`
+- `POST /api/v1/account/oidc/*/link/start`
+- `GET /api/v1/account/oidc/*/link/callback`
 
 应用内账号级登录保护、短链级密码保护和 OIDC 进程并发槽位不能替代来源级限流。限额应根据正常用户流量调整，并对 HTTP `429`、异常峰值和代理错误率建立监控。
 
@@ -306,6 +312,10 @@ v0.28.0 用户组默认域名增加 `00027` 与独立接口，不增加部署变
 `00015` 为既有短链增加默认无限额的额度字段，不按历史统计回填用量。升级后验证创建与访问配置中的最大访问次数，以及个人和管理员列表的额度展示；额度用量与异步访问统计是不同口径。
 
 从真实 HTTPS 入口访问隔离样例：预览、页面入口和错误密码不消耗，只有最终目标跳转领取额度；两个请求争抢最后名额时只允许一个成功，耗尽后提高或清除上限才能恢复。已签发额度在响应写入失败时也不退款。App 重启应保留上限和已用次数，备份与恢复必须包含这两个字段。回退到不识别额度的旧镜像会失去访问次数限制，不能在仍需执行限额策略时直接回退。
+
+### 5.8 管理员重置密码后的会话影响
+
+管理员重置密码会在同一事务中撤销目标账号所有设备的 Session。操作前应通知目标用户重新登录，正在进行的 OIDC 身份绑定须重新开始。管理员通过现有接口重置本人密码时也会退出所有设备，下次受保护请求进入既有会话失效流程。该操作不撤销其他用户的会话，也不删除已经提交的外部身份绑定。密码、会话撤销或审计任何一步失败都会整体回滚，无需数据库迁移。
 
 ## 6. 日常操作与开发覆盖
 

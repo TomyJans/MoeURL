@@ -23,6 +23,7 @@ const providerSchema = z.object({
   enabled: z.boolean(),
   groupMapping: groupMappingSchema.optional(),
   callbackUrl: z.url(),
+  linkCallbackUrl: z.url(),
   updatedAt: z.iso.datetime({ offset: true }),
 }).strict().transform(provider => ({ ...provider, groupMapping: copyGroupMapping(provider.groupMapping) }))
 const providerListSchema = z.object({

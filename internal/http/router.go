@@ -95,6 +95,7 @@ type Dependencies struct {
 	UserGroupDomainDefault            usergroup.DomainDefaultPort
 	OIDCProvider                      oidc.ProviderPort
 	OIDCLogin                         oidc.LoginPort
+	OIDCIdentityLink                  oidc.IdentityLinkPort
 	StaticDir                         string
 }
 
@@ -158,6 +159,12 @@ func NewRouter(deps ...Dependencies) nethttp.Handler {
 			api.With(middleware.NoStore).Get("/system/footer-links", footerLinksHandler.Public)
 		}
 
+		if dependency.OIDCIdentityLink != nil {
+			handler := oidc.NewIdentityLinkHandler(dependency.OIDCIdentityLink, dependency.SecureCookies, logger)
+			api.With(middleware.NoStore).Get("/account/oidc/identities", handler.List)
+			api.With(middleware.NoStore).Post("/account/oidc/{providerKey}/link/start", handler.Start)
+			api.With(middleware.NoStore).Get("/account/oidc/{providerKey}/link/callback", handler.Callback)
+		}
 		if dependency.OIDCProvider != nil {
 			oidcHandler := oidc.NewHandler(dependency.OIDCProvider, dependency.OIDCLogin, dependency.SecureCookies, logger)
 			api.With(middleware.NoStore).Get("/auth/methods", oidcHandler.Methods)

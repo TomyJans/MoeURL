@@ -34,7 +34,13 @@
         <div class="identity-page__editor-title">
           <div>
             <h2>{{ creating ? t('oidc.createTitle') : selectedProvider?.displayName }}</h2>
-            <p v-if="selectedProvider">{{ selectedProvider.callbackUrl }}</p>
+            <template v-if="selectedProvider">
+              <p>{{ t('oidc.loginCallback') }}</p>
+              <p>{{ selectedProvider.callbackUrl }}</p>
+              <p>{{ t('oidc.linkCallback') }}</p>
+              <p>{{ selectedProvider.linkCallbackUrl }}</p>
+              <p>{{ t('oidc.linkCallbackNote') }}</p>
+            </template>
           </div>
           <v-switch v-model="draft.enabled" :label="t('oidc.enabled')" :disabled="mutation.isPending.value" hide-details />
         </div>

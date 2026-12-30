@@ -34,7 +34,7 @@ function mount(options: { unavailable?: boolean; domainError?: boolean; read?: (
     } else throw new Error(`Unexpected request ${url}`)
     return new Response(JSON.stringify({ code: 0, message: '', data, meta: {} }))
   }))
-  const view = render(ProfilePage, { global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs: { ...componentStubs, PasswordChangePanel: true, AccountPreferencesPanel: true, PreferenceSwitcher: true } } })
+  const view = render(ProfilePage, { global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs: { ...componentStubs, OIDCIdentityLinkPanel: true, PasswordChangePanel: true, AccountPreferencesPanel: true, PreferenceSwitcher: true } } })
   return { ...view, client, bodies, user, options }
 }
 afterEach(() => { cleanup(); clients.splice(0).forEach((client) => client.clear()); vi.unstubAllGlobals(); vi.restoreAllMocks() })

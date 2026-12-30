@@ -219,13 +219,14 @@ describe('deployment configuration', () => {
     expect(dockerIgnore.split(/\r?\n/)).toContain('web/.pw-browsers*')
   })
 
-  it('keeps E2E Compose cleanup isolated from the default development project', () => {
+  it('keeps E2E Compose cleanup isolated from the default development project', async () => {
     const config = readFileSync(resolve(repositoryRoot, 'web/playwright.config.ts'), 'utf8')
-
-    expect(config).toContain('MOEURL_E2E_COMPOSE_PROJECT')
-    expect(config).toContain("execFileSync(\\'docker\\'")
-    expect(config).toContain("\\'compose\\', \\'-p\\'")
-    expect(config).toContain("\\'down\\', \\'-v\\'")
+    const { default: settings } = await import('../../playwright.config')
+    const servers = Array.isArray(settings.webServer) ? settings.webServer : [settings.webServer]
+    for (const server of servers) {
+      expect(server?.command).toBe('node web/scripts/e2e-compose-start.mjs')
+      expect(server?.env?.MOEURL_E2E_COMPOSE_PROJECT).toMatch(/^moeurl-e2e-[a-z0-9][a-z0-9_-]*$/)
+    }
     expect(config).not.toContain('catch {}')
     expect(config).not.toContain('docker compose down -v && docker compose up --build')
     expect(config).not.toContain('down -v && docker compose')
@@ -312,8 +313,38 @@ describe('deployment configuration', () => {
     expect(deploymentGuide).toContain('log_format moeurl_path_only')
     expect(deploymentGuide).toContain('$request_method $uri $server_protocol')
     expect(deploymentGuide).toContain('access_log /var/log/nginx/access.log moeurl_path_only;')
-    expect(deploymentGuide).toContain('error_log /var/log/nginx/error.log crit;')
+    expect(deploymentGuide).toContain('error_log /dev/null emerg;')
+    expect(deploymentGuide).toContain('该设置会丢弃这两个 callback 的 Nginx 代理错误详情')
+    expect(deploymentGuide).toContain('应用仍保留不含敏感值的安全分类日志')
     expect(deploymentGuide).toContain('OIDC callback 的访问日志不得记录查询参数')
+  })
+
+  it('applies the existing source rate limit to both documented OIDC start routes', () => {
+    const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
+    const locations = [...guide.matchAll(/location ~ ([^\n]+) \{([^}]+)\}/g)]
+    for (const pathname of ['/api/v1/auth/oidc/company/start', '/api/v1/account/oidc/company/link/start']) {
+      const location = locations.find(([, pattern]) => new RegExp(pattern!).test(pathname))
+      expect(location, pathname).toBeDefined()
+      expect(location![2]).toContain('limit_req zone=moeurl_oidc_start burst=10 nodelay;')
+      expect(location![2]).toContain('proxy_pass http://127.0.0.1:8080;')
+      expect(location![2]).toContain('include /etc/nginx/snippets/moeurl-proxy-headers.conf;')
+    }
+    expect(guide).toContain('POST /api/v1/account/oidc/*/link/start')
+    expect(guide).toContain('GET /api/v1/account/oidc/*/link/callback')
+  })
+
+  it('applies path-only access and discarded error details to both documented OIDC callbacks', () => {
+    const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
+    const locations = [...guide.matchAll(/location ~ ([^\n]+) \{([^}]+)\}/g)]
+    for (const pathname of ['/api/v1/auth/oidc/company/callback', '/api/v1/account/oidc/company/link/callback']) {
+      const location = locations.find(([, pattern]) => new RegExp(pattern!).test(pathname))
+      expect(location, pathname).toBeDefined()
+      expect(location![2]).toContain('access_log /var/log/nginx/access.log moeurl_path_only;')
+      expect(location![2]).toContain('error_log /dev/null emerg;')
+      expect(location![2]).toContain('limit_req zone=moeurl_oidc_callback')
+      expect(location![2]).toContain('proxy_pass http://127.0.0.1:8080;')
+      expect(location![2]).not.toMatch(/\$(request|args|query_string)\b/)
+    }
   })
 
   it('restores OIDC secrets while using a drill-specific public HTTPS origin', () => {
@@ -339,6 +370,19 @@ describe('deployment configuration', () => {
 
     expect(readme).toContain('PUBLIC_BASE_URL="${MOEURL_PUBLIC_BASE_URL%/}"')
     expect(readme).toContain('`${PUBLIC_BASE_URL}/api/v1/auth/oidc/<provider-key>/callback`')
+  })
+
+  it.each(['https://go.example.com', 'https://go.example.com/', 'https://go.example.com:8443/'])('keeps documented login and identity-link callbacks canonical for %s', (origin) => {
+    const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
+    const section = guide.split('v0.96.0 的本人绑定')[1]!.split('反向代理必须')[0]!
+    const formulas = [...section.matchAll(/\$\{(PUBLIC_BASE_URL|MOEURL_PUBLIC_BASE_URL)\}(\/api\/v1\/(?:account|auth)\/oidc\/\{providerKey\}\/(?:link\/)?callback)/g)]
+    expect(formulas).toHaveLength(2)
+    const variables: Record<string, string> = { PUBLIC_BASE_URL: origin.replace(/\/$/, ''), MOEURL_PUBLIC_BASE_URL: origin }
+    for (const formula of formulas) {
+      const callbackPath = formula[2]!.replace('{providerKey}', 'company')
+      expect(variables[formula[1]!] + callbackPath).toBe(new URL(callbackPath, origin).href)
+    }
+    expect(guide).toContain('PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"')
   })
 
   it('anchors README production Compose commands to the deployment helper', () => {

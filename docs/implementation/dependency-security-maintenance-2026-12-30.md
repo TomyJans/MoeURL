@@ -2,7 +2,7 @@
 
 ## 范围与状态
 
-本记录对应独立维护分支 `maintenance/glob-minimatch-security-20261230`，基线提交为 `de61b74531261d328ef2b3c68f60ddb655330d26`。本次仅更新 `web/pnpm-workspace.yaml` 中的定向 override，并通过 pnpm 生成 `web/pnpm-lock.yaml`。未修改产品版本范围、API、权限、数据库或运行时产品行为。此次本地维护验证不代表目标 CI、PR 合并或发布完成。
+本记录对应独立维护分支 `maintenance/glob-minimatch-security-20261230`。依赖修复提交基于 `de61b74531261d328ef2b3c68f60ddb655330d26`，随后通过普通 merge 同步 `master` 提交 `577b451e10529cd23d725affd83b866da6a764ae`。本次 PR 自身仅更新 `web/pnpm-workspace.yaml` 中的定向 override，并通过 pnpm 生成 `web/pnpm-lock.yaml`。未修改产品版本范围、API、权限、数据库或运行时产品行为。同步后的本地验证不替代目标 PR CI、合并后 master CI 或发布证据。
 
 锁文件原始依赖图中，`glob@14.0.3`、`minimatch@11.0.2` 和 `minimatch@11.0.12` 命中 OSV 公告。目标图中仅保留 `glob@14.0.6` 与 `minimatch@11.0.25`。定向 override 覆盖六条直接父路径：
 
@@ -46,18 +46,24 @@ GitHub Dependabot canonical alert 详情未能读取，连接器拒绝了请求 
 | `pnpm install --frozen-lockfile` | 退出码 `0` |
 | `pnpm lint` | 退出码 `0`；7 条既有 warning，0 error |
 | `pnpm typecheck` | 退出码 `0` |
-| `pnpm test` | 退出码 `0`；301 个测试文件、7,456 项通过，耗时 275.57 秒 |
-| `pnpm test:coverage` | 未运行 |
-| `pnpm build` | 未运行 |
+| `pnpm test` | 退出码 `0`；305 个测试文件、7,574 项通过，耗时 393.94 秒 |
+| `pnpm test:coverage` | 复跑退出码 `0`；305 个测试文件、7,574 项通过；语句、分支、函数和行覆盖率均为 100%，耗时 507.22 秒。第一次运行中 QR 对话框测试有 1 项失败，独立复跑该文件 15 项通过，随后完整 coverage 复跑全部通过 |
+| `pnpm build` | 退出码 `0`；Vite 生产构建完成 |
 | `pnpm audit --audit-level=low --registry=https://registry.npmjs.org` | 退出码 `0`；无已知漏洞输出 |
 
-覆盖率与生产构建没有本地证据，相关门禁保持待验证。独立静态审查未发现 P1 或 P2 代码 finding。合并、目标 CI 和产品发布状态需按各自准确提交及结果另行记录。
+同步后覆盖率复跑和生产构建均通过。第一次 coverage 的单项失败未在独立复跑和完整 coverage 复跑中重现。独立静态审查未发现 P1 或 P2 代码 finding。合并后 master CI 和产品发布状态需按各自准确提交及结果另行记录。
 
 ## 证据位置
 
 原始命令日志、退出码、Registry 元数据、OSV 请求与响应及依赖核验摘要位于 `C:/Users/TomyJan/.codex/worktrees/moeurl-glob-minimatch-security/MoeURL/.tmp/dependency-security-20261230/`。主要文件包括 `lockfile-generate.log`、`frozen-install.log`、`lint.log`、`lint.exit`、`typecheck.log`、`typecheck.exit`、`test.log`、`test.exit`、`audit.log`、`pnpm-why.log`、`registry-targets.json`、`osv-after-input.json`、`osv-after-response.json` 与 `dependency-verification.json`。
 
-## 提交前工作树记录
+## Master 同步与工作树记录
+
+普通 merge 将 `master` 的 `577b451e10529cd23d725affd83b866da6a764ae` 引入维护分支，无冲突。该同步包含 master 上的 v0.96.0 账号身份关联功能，与本 PR 的依赖改动分开审查。全量 `pnpm test`、复跑 coverage 和 `pnpm build` 均在此同步状态上运行。
+
+同步前已有的 `git diff --check` 对两份受跟踪依赖文件的差异检查通过；同步后的 merge diff 检查将在提交前执行。
+
+### 原始依赖提交前工作树记录
 
 已发生的 `git diff --check` 对两份受跟踪依赖文件的差异检查通过，时间在本记录新增前；该结果只覆盖当时受跟踪的依赖改动，不代表对本次新增的未跟踪文档运行了检查。对应的 `git status --short` 快照为：
 
