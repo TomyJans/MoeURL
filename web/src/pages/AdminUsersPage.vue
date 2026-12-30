@@ -158,6 +158,8 @@
                       density="compact"
                       :error-messages="resetPasswordErrors[item.id]"
                       :label="t('adminUsers.labels.newPassword')"
+                      :hint="t('adminUsers.passwordResetSessionNotice')"
+                      persistent-hint
                       :disabled="item.builtin || writeLocked"
                       type="password"
                       variant="outlined"

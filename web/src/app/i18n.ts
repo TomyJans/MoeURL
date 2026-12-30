@@ -1101,6 +1101,7 @@ export const messages = {
       moreTitle: '账号操作',
       saveNickname: '保存昵称',
       resetPassword: '重置密码',
+        passwordResetSessionNotice: '重置密码将退出该账号的所有设备，并使未完成的身份绑定失效。',
       status: {
         active: '启用',
         disabled: '禁用',
@@ -2241,6 +2242,7 @@ export const messages = {
       moreTitle: 'Account actions',
       saveNickname: 'Save nickname',
       resetPassword: 'Reset password',
+        passwordResetSessionNotice: 'Resetting the password signs this account out on all devices and cancels pending identity links.',
       status: {
         active: 'Active',
         disabled: 'Disabled',

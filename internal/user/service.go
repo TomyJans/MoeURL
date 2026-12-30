@@ -302,7 +302,7 @@ func (s *Service) UpdateProfile(ctx context.Context, actor auth.CurrentUser, inp
 	return UpdateProfileResult{User: current}, nil
 }
 
-// ResetPassword replaces the password of a non-built-in user.
+// ResetPassword atomically replaces a non-built-in user password and revokes that user's sessions.
 func (s *Service) ResetPassword(ctx context.Context, actor auth.CurrentUser, input ResetPasswordInput) error {
 	if err := s.authorizeAdmin(ctx, actor); err != nil {
 		return err
@@ -331,12 +331,16 @@ func (s *Service) ResetPassword(ctx context.Context, actor auth.CurrentUser, inp
 	}
 	var rows int64
 	err = appdb.WithAuditTx(ctx, s.pool, actor.ID, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
 		var writeErr error
-		rows, writeErr = s.queries.WithTx(tx).UpdateAppUserPassword(ctx, sqlc.UpdateAppUserPasswordParams{
+		rows, writeErr = queries.UpdateAppUserPassword(ctx, sqlc.UpdateAppUserPasswordParams{
 			ID:           uuidToPgtype(userID),
 			PasswordHash: pgtype.Text{String: hash, Valid: true},
 		})
-		return writeErr
+		if writeErr != nil || rows == 0 {
+			return writeErr
+		}
+		return queries.RevokePasswordUserSessions(ctx, userID.String())
 	})
 	if err != nil {
 		return err

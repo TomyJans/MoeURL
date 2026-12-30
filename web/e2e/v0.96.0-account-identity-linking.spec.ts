@@ -196,6 +196,56 @@ for (const change of ['provider', 'same-session-user', 'other-account'] as const
   })
 }
 
+for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
+  test(`administrator password reset cancels pending binding ${locale} ${width}`, async ({ page, browser, scenario }, info) => {
+    const account = await scenario.account(), provider = await scenario.provider()
+    const replacement = 'replacement identity-link password'
+    const adminContext = await browser.newContext({ baseURL: info.project.use.baseURL, locale, viewport: { width, height: 900 }, serviceWorkers: 'block' })
+    const otherDevice = await browser.newContext({ baseURL: info.project.use.baseURL, serviceWorkers: 'block' })
+    const adminPage = await adminContext.newPage()
+    let release!: () => void, arrived!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const ready = new Promise<void>(resolve => { arrived = resolve })
+    await page.route(`${authorizationEndpoint}?**`, async route => { arrived(); await gate; await route.continue() })
+    try {
+      await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
+      await adminPage.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
+      await login(page, account)
+      await post(otherDevice.request, '/api/v1/auth/login', { username: account.username, password })
+      await begin(page, provider.key); await confirm(page)
+      await ready
+      await login(adminPage, { username: e2eAdminUsername }, e2eAdminPassword)
+      await adminPage.goto('/admin/user')
+      const target = adminPage.getByTestId('console-user-row').filter({ hasText: account.username })
+      await target.getByRole('button', { name: locale === 'en' ? 'More actions' : '更多操作', exact: true }).click()
+      const actions = adminPage.getByTestId('console-user-actions')
+      await expect(actions).toContainText(locale === 'en'
+        ? 'Resetting the password signs this account out on all devices and cancels pending identity links.'
+        : '重置密码将退出该账号的所有设备，并使未完成的身份绑定失效。')
+      await expectNoHorizontalOverflow(adminPage)
+      await screenshot(adminPage, info, `password-reset-${locale}-${width}`)
+      await actions.getByLabel(locale === 'en' ? 'New password' : '新密码', { exact: true }).fill(replacement)
+      const reset = adminPage.waitForResponse(value => new URL(value.url()).pathname === '/api/v1/admin/user/reset-password')
+      await actions.getByRole('button', { name: locale === 'en' ? 'Reset password' : '重置密码', exact: true }).click()
+      expect(await (await reset).json()).toMatchObject({ code: 0 })
+      expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401)
+      expect((await otherDevice.request.get('/api/v1/auth/me')).status()).toBe(401)
+      expect((await current(adminPage)).username).toBe(e2eAdminUsername)
+      release()
+      await expect(page).toHaveURL(url => url.pathname === '/login')
+      await login(page, account, replacement)
+      await expect(row(page, provider.key)).toContainText(locale === 'en' ? 'Not linked' : '未绑定')
+      expect((await current(page)).id).toBe(account.id)
+    } finally {
+      release()
+      await page.unroute(`${authorizationEndpoint}?**`)
+      await adminContext.close()
+      await otherDevice.close()
+    }
+  })
+}
+
 test('pure OIDC users only see existing binding and the password eligibility explanation', async ({ page, scenario }) => {
   const provider = await scenario.provider()
   await page.goto('/login?redirect=/profile')

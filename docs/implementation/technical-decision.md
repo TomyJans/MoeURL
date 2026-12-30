@@ -801,3 +801,5 @@ Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HT
 Task 5 的标准 Compose 首轮在 Windows 宿主四份只读文件挂载创建阶段达到原 600 秒启动上限，浏览器尚未开始。测试 IdP 因此改用专用 `web/e2e/Dockerfile.oidc`，以最小 context COPY 原四份公开测试资产。首个 webServer 先构建一次本轮共享 fixture 镜像，四个隔离 Compose project 随后使用同一镜像启动各自的 IdP 容器。应用已预构建时不重新编译应用，默认路径仍构建各自应用。启动 helper 保持原清理、错误传播及原有超时，生产 Dockerfile 和业务断言保持原规则。
 
 绑定 start 的有界 JSON 正文上限使用 32 KiB，容纳 4096 UTF-8 字节原始密码最坏六倍转义与对象包装，解码后的 4096 字节上限及严格 Unicode／JSON 检查保持。前端取消只使该次操作的导航和普通反馈失效。面板仍挂载且处于 active 状态时，同一 userId 与登录 epoch 的迟到 401 仍调用既有身份恢复。面板卸载或不再 active 后，该响应不调用身份恢复。换账号或同账号新登录 epoch 的旧响应继续隔离。
+
+管理员重置密码继续使用原管理接口和权限。`ResetPassword` 在同一个审计事务的同一 `Queries` 上，只有目标密码更新成功且影响行数大于 0 后才调用既有 `RevokePasswordUserSessions`。数据库先持有目标账号行锁，再撤销该用户全部 Session，不请求绑定 attempt 或 Provider 锁。Start 和 Callback 在取得同一账号锁后通过新语句重查准确 Session，因此重置先提交会同时阻断密码证明至尝试创建、外部交互至最终提交两个窗口。撤销失败时密码及审计一并回滚，无目标、builtin 和无关用户的原语义保持。目标所有设备须重新登录，管理员自重置亦然，已先提交的绑定不会删除。此修正不增加 schema、SQLC 查询、证明返回字段或 API 业务码。
