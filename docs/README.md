@@ -1,5 +1,7 @@
 # MoeURL 文档中心
 
+合并后维护状态见[开发进度](product/development-status.md)与[OIDC 导航测试记录](implementation/master-oidc-e2e-navigation-maintenance.md)。PR #517 已合并，准确 master `52e3e935` 的 E2E 为 585/586，既有 v0.96 同账号 Session 变更场景超时，修复交付继续按新候选验证。下列版本段落保留各自记录时的快照。未发布部署。
+
 ## 当前实施（2026-12-30，v0.98.0）
 
 [当前选择内多来源标签合并](product/scope-v0.98.0.md)正式合同与后端切片已独立复审并签名提交。前端已接入本人和全站列表，新增 193 项定向测试、旧标签／批量／分页／复制回归 730 项及类型检查、改动 lint 通过，四个新增生产文件 coverage 四项均为 100%。前端冻结复审 23/23 通过，已签名提交 `3e45152f`。新增 4 个浏览器场景已通过显式 TypeScript、lint 和 discovery。准确历史候选 `c99ae626331c632fe08ac9c89f08c1bbf42e4460` 的 [CI 52745810882](https://github.com/TomyJans/MoeURL/actions/runs/52745810882) 已完成 11/11，实际 4 workers E2E 584/584。导航稳定性修复和维护 PR #515 已通过各自冻结复审并正常合入，文档补记前的集成候选 `1040f151cf88a3650eb53b4a815efa32614c257a` 的 [CI 52752886887](https://github.com/TomyJans/MoeURL/actions/runs/52752886887) 在本次记录时正在运行。该集成候选的运行不能替代之后文档提交形成的最终 head。最终 head 的完整 CI、审查、正常集成及准确 master CI 须分别核验并由 PR #517 及集成回执留证，尚未部署发布。每次固定选择 1–100 条，以 2–10 个来源合并到一个目标，允许目标属于来源并保留已有目标位置。基线 master `5688aa6c` 的 CI 为 10/11 jobs 成功、既有 v0.27 E2E 失败，维护修复归属 PR #515；该历史失败保留。未部署发布。
