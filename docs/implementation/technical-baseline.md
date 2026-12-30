@@ -4,6 +4,8 @@
 
 新增 `POST /api/v1/short-link/batch-tag-merge` 与管理对应端点，请求严格 `{items,fromTags,toTag}`，items 1–100、fromTags 2–10，标签最多 32 scalar，body 64 KiB，成功只含 changedCount／unchangedCount 且总和等于选择数。5 秒 WithAuditTx，全部 no-store，复用原错误码与字段名审计，不修改 SQL 语义时不生成 SQLC。来源每行 LF／CRLF 解析，单个标签先拒 raw 控制与损坏 Unicode 再 Go trim。正式合同和后端切片已独立复审并签名提交，前端实现及定向验证经 23/23 冻结复审通过并签名提交，浏览器源文件静态检查通过，实际浏览器和准确完整候选 CI 尚待，准确状态见 [v0.98 验收](v0.98.0-acceptance.md)。
 
+菜单动作失败时，`web/e2e/support/menu-action-diagnostics.ts` 尽力将最多 64 条语义事件写入测试 `outputPath` 下的 JSON 文件，并按路径附加到 Playwright。诊断共用 500 毫秒预算；监听器未能在预算内安装、事件读取或文件写入失败时可能没有附件，附件注册失败时已写出的文件仍可留在输出目录。诊断不替换原始异常或扩大业务动作超时。`pnpm test:e2e-diagnostics` 在真实 Playwright 文本 reporter 下验证原始失败、JSON 落盘、成功路径无文件和监听器清理，CI 随既有 E2E 运行时检查执行。
+
 ## v0.97.0 当前筛选选择增量契约
 
 新增 `POST /api/v1/short-link/selection` 与 `POST /api/v1/admin/short-link/selection`。请求体严格使用 `status`、`q`、`tag`、`noteStatus`、`noteQuery`，响应含 `items`，最多 100 项；超限返回业务码 `200123`，HTTP 状态为 200。每项包含 `id`、`updatedAt`、`url`、`title`、`tags`，管理员项增加 `owner.id`、`owner.username` 和 `owner.nickname`。服务端查询限时 5 秒并设置 `Cache-Control: no-store`。新增 SQLC 查询及生成物，没有 schema migration、权限或依赖变化。准确阶段见[v0.97.0 验收](v0.97.0-acceptance.md)。

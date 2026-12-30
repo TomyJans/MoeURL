@@ -417,12 +417,14 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 		<-releaseAudit
 	}
 
+	// Provisioning and migrations are fixtures, outside the cleanup lifecycle's bounded window.
+	databaseURL := testdb.ProjectMigratedDatabaseURL(t.Context(), t)
 	ctx, cancel := context.WithTimeout(t.Context(), testLifecycleTimeout)
 	defer cancel()
 	application, err := New(ctx, config.Config{
 		Env:         "development",
 		HTTPAddr:    ":0",
-		DatabaseURL: testdb.ProjectMigratedDatabaseURL(ctx, t),
+		DatabaseURL: databaseURL,
 	}, slog.Default())
 	if err != nil {
 		t.Fatalf("build application with cleanup tasks: %v", err)

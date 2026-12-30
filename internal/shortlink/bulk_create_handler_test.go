@@ -115,7 +115,15 @@ func TestBulkCreateHTTPOutcomes(t *testing.T) {
 		request := httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader(bulkCreateHTTPJSON))
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
-		shortlink.NewBulkCreateHandler(bulkCreateHTTPPort{tc.err}, slog.New(slog.NewJSONHandler(&logs, nil))).BatchCreate(response, request)
+		shortlink.NewBulkCreateHandler(bulkCreateHTTPPort{tc.err}, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
+			// The clock is unrelated to private error content and may contain numeric secrets.
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				if attr.Key == slog.TimeKey {
+					return slog.Attr{}
+				}
+				return attr
+			},
+		}))).BatchCreate(response, request)
 		require.Equal(t, tc.status, response.Code)
 		var body struct {
 			Code int `json:"code"`
