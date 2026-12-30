@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import type { Page, TestInfo } from '@playwright/test'
 
 /** Retains a bounded semantic event sequence only when the original action fails. */
-export async function withMenuActionDiagnostics<T>(page: Page, info: Pick<TestInfo, 'attach'>, name: string, action: () => Promise<T>): Promise<T> {
+export async function withMenuActionDiagnostics<T>(page: Page, info: Pick<TestInfo, 'attach' | 'outputPath'>, name: string, action: () => Promise<T>): Promise<T> {
   const key = '__moeurlMenuActionDiagnostics_' + randomUUID()
   let remaining = 500
   let finished = false
@@ -62,7 +63,11 @@ export async function withMenuActionDiagnostics<T>(page: Page, info: Pick<TestIn
   } catch (error) {
     if (installed) {
       const events = await diagnostic(() => page.evaluate(key => (window as unknown as Record<string, { events: object[] }>)[key]?.events ?? [], key))
-      if (events) await diagnostic(() => info.attach(name, { body: Buffer.from(JSON.stringify(events)), contentType: 'application/json' }))
+      if (events) await diagnostic(async () => {
+        const path = info.outputPath(`${name}.json`)
+        await writeFile(path, JSON.stringify(events))
+        await info.attach(name, { path, contentType: 'application/json' })
+      })
     }
     throw error
   } finally {

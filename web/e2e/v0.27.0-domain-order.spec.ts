@@ -278,10 +278,21 @@ async function create(page: Page, domain: Domain, domainId: string | null, links
   await expect(page.getByText(/^(创建成功|Created)$/).first()).toBeVisible()
   await dismiss(page)
 }
+test('notification cleanup clears a close button leaving the viewport', async ({ page }) => {
+  await page.setContent('<button data-testid="offscreen-notification-close" aria-label="Dismiss notification" style="position:fixed;left:-1000px" onclick="this.remove()">Close</button>')
+  const close = page.getByTestId('offscreen-notification-close')
+  await expect(close).toHaveCount(1)
+  await dismiss(page)
+  await expect(close).toHaveCount(0)
+})
+
 /** Clears visible notifications before the next assertion so an older toast cannot satisfy it. */
 async function dismiss(page: Page) {
   const buttons = page.getByRole('button', { name: /^(关闭提示|Dismiss notification)$/ })
-  for (const button of await buttons.all()) await button.click()
+  // Notification dismissal is setup cleanup, including toasts already leaving the viewport.
+  await buttons.evaluateAll(elements => {
+    for (const element of elements) if (element instanceof HTMLButtonElement) element.click()
+  })
   await expect(buttons).toHaveCount(0)
 }
 /** Checks viewport bounds and saves the actual rendered ordering/creation panel for visual verification. */
