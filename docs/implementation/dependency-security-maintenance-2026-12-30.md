@@ -2,7 +2,7 @@
 
 ## 范围与状态
 
-本记录对应独立维护分支 `maintenance/glob-minimatch-security-20261230`。依赖修复提交基于 `de61b74531261d328ef2b3c68f60ddb655330d26`，随后通过普通 merge 同步 `master` 提交 `577b451e10529cd23d725affd83b866da6a764ae`。本次 PR 自身仅更新 `web/pnpm-workspace.yaml` 中的定向 override，并通过 pnpm 生成 `web/pnpm-lock.yaml`。未修改产品版本范围、API、权限、数据库或运行时产品行为。同步后的本地验证不替代目标 PR CI、合并后 master CI 或发布证据。
+本记录对应独立维护分支 `maintenance/glob-minimatch-security-20261230`。依赖修复提交基于 `de61b74531261d328ef2b3c68f60ddb655330d26`，随后通过普通 merge 同步 `master` 提交 `577b451e10529cd23d725affd83b866da6a764ae`。依赖修复部分更新 `web/pnpm-workspace.yaml` 中的定向 override，并通过 pnpm 生成 `web/pnpm-lock.yaml`。为处理交付期间的 CI 与审查意见，本 PR 另修改 E2E 诊断 helper、回归脚本、身份绑定 E2E 同步方式、后端日志测试及对应 CI、package scripts 和技术文档。这些维护改动未修改产品 API、权限、数据库或运行时产品行为；master 同步带入的功能单独记录。同步后的本地验证不替代目标 PR CI、合并后 master CI 或发布证据。
 
 锁文件原始依赖图中，`glob@14.0.3`、`minimatch@11.0.2` 和 `minimatch@11.0.12` 命中 OSV 公告。目标图中仅保留 `glob@14.0.6` 与 `minimatch@11.0.25`。定向 override 覆盖六条直接父路径：
 
@@ -75,3 +75,20 @@ GitHub Dependabot canonical alert 详情未能读取，连接器拒绝了请求 
 本记录新增后取得的状态另包含 `?? docs/implementation/dependency-security-maintenance-2026-12-30.md`。以上均为提交前工作树状态。冻结的两份依赖文件差异为 6,576 bytes，SHA-256 `8792889560968b66c62ba750b6132213d5e4be65f64e0c71165dd480596b1e77`；此标识绑定于该依赖差异，不包含本记录。
 
 验证日志和原始扫描文件目前保留在上述 `.tmp/dependency-security-20261230/` 目录中，未纳入 Git 提交。
+
+
+## CI 与审查跟进
+
+依赖修复后的准确 head `eb2c3343c0e8ddc220c5417b5939ba2572286d9a` 两轮 E2E 均为 579 passed、1 failed，分别在 v0.67 与 v0.69 配置菜单等待输入框超时。`ad1edb74` 增加有界菜单 JSON 文件落盘和真实 reporter 回归，准确 CI run `52711661791` 的 11 项 job 成功。随后 `564d277e` 按审查意见把异常身份和清理断言移入必须成功退出的独立测试；变异验证确认原探针会误放行替换异常，新探针能够检出。
+
+`564d277e` 的 Backend Coverage 在 `TestBulkCreateHTTPOutcomes` 中误把时间戳 `2026-12-30T09:01:53.902350551Z` 的数字片段识别为 SQLSTATE 泄漏。`1d9f25b8` 只让此测试 logger 排除动态时间字段，保留业务字段与响应的全部秘密断言。使用准确时间戳先复现，再以 Go 1.26.12 运行相关 HTTP 测试 20 次通过。
+
+`1d9f25b8` 的 run `52719558470` 其余 10 项通过，E2E 在管理员重置取消绑定 en 390 场景超时，结果为 579 passed、1 failed。artifact 没有 trace，快照处于导航 shell。真实浏览器等效 gate 探针复现默认 click 等待被测试自身阻塞的外部导航。`66d11830` 仅该场景采用 `noWaitAfter`，继续等待授权路由到达并验证双设备会话撤销及最终登录。独立增量审查通过；Node 26.3.0、单次 4 workers 配置、四套隔离 Compose 使用此前修复树应用及 OIDC 镜像时，四个语言／宽度场景与 setup 共 5/5 通过。复用镜像的本地结果不替代准确新 head CI。
+
+`66d11830` 的 run `52726251642` 中 Test 因 Docker Hub PostgreSQL manifest 请求返回 502 而失败，E2E 为 579 passed、1 failed，失败在 v0.24 own 390 设备选项仍未完成选择时等待 records 响应。原用例本地 Compose 定向复验连同 setup 为 2/2 通过，尚未确认该历史偶发交互的根因，因此未据此修改产品代码或放宽断言。
+
+PR #516 合并后，本维护分支通过普通 merge `d8b9b7b3395baa3b149c2380b7d3ab1589b66bde` 同步 master `5688aa6c2f5f52b022042524028d30c9d3088b10`。唯一文档冲突保留菜单诊断说明和 v0.97 契约两侧有效内容。同步后准确 CI 与合并后 master CI 继续独立核验。
+
+提交 `ad1edb74`、`564d277e`、`1d9f25b8` 已签名。`66d11830` 实际 GPG 等待超时后按项目规则仅当次回退未签名。`d8b9b7b3` 未重新尝试签名而直接采用单提交回退，属于执行偏差，未改写已推送历史，全局签名设置未变。后续提交均先正常尝试签名。
+
+三项本地生成差异 `web/public/llms.txt`、`web/public/robots.txt` 与 `web/public/sitemap.xml` 保留在工作树中，未纳入 PR 提交。未发布或部署。
