@@ -22,6 +22,8 @@ func TestCSVMappingPreferenceMigration(t *testing.T) {
 	const snapshot = `select jsonb_agg(to_jsonb(u) order by id)::text from app_user u`
 	require.NoError(t, database.QueryRowContext(ctx, snapshot).Scan(&before))
 	require.NoError(t, goose.Up(database, dir))
+	require.NoError(t, database.QueryRowContext(ctx, snapshot).Scan(&after))
+	require.Equal(t, before, after)
 	var count int
 	require.NoError(t, database.QueryRowContext(ctx, `select count(*) from user_csv_mapping_preference`).Scan(&count))
 	require.Zero(t, count)

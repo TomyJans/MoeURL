@@ -59,6 +59,9 @@ func TestRouterCSVMappingPreference(t *testing.T) {
 	}
 	request(http.MethodGet, session.ID, actor, "", 0)
 	request(http.MethodGet, "", actor, "", 120001)
+	request(http.MethodGet, "invalid-session", actor, "", 120001)
+	request(http.MethodPost, "", actor, `{"config":`+config+`,"expectedUpdatedAt":null}`, 120001)
+	request(http.MethodPost, "invalid-session", actor, `{"config":`+config+`,"expectedUpdatedAt":null}`, 120001)
 	request(http.MethodGet, session.ID, "", "", 120001)
 	request(http.MethodPost, session.ID, actor, `{"config":`+config+`,"expectedUpdatedAt":null}`, 0)
 	require.NotEmpty(t, version)
