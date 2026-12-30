@@ -216,7 +216,7 @@ server {
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
     }
 
-    location ~ ^/api/v1/auth/oidc/[^/]+/start$ {
+    location ~ ^/api/v1/(auth/oidc/[^/]+|account/oidc/[^/]+/link)/start$ {
         limit_req zone=moeurl_oidc_start burst=10 nodelay;
         proxy_pass http://127.0.0.1:8080;
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
@@ -276,6 +276,8 @@ map $geoip2_data_country_code $moeurl_country_code {
 - `POST /go/*/unlock`
 - `GET /api/v1/auth/oidc/*/start`
 - `GET /api/v1/auth/oidc/*/callback`
+- `POST /api/v1/account/oidc/*/link/start`
+- `GET /api/v1/account/oidc/*/link/callback`
 
 应用内账号级登录保护、短链级密码保护和 OIDC 进程并发槽位不能替代来源级限流。限额应根据正常用户流量调整，并对 HTTP `429`、异常峰值和代理错误率建立监控。
 

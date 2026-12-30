@@ -13,6 +13,12 @@ if (Math.abs(Number(appPort) - oidcPort) < Number(workerCount) || Math.abs(Numbe
   throw new Error('E2E application and OIDC port ranges overlap')
 }
 
+for (const firstPort of [oidcPort, oidcPort + 1000]) {
+  if (firstPort <= 8080 && firstPort + Number(workerCount) > 8080) {
+    throw new Error('E2E OIDC listeners must not overlap the internal application listener on port 8080')
+  }
+}
+
 export const e2eEnvironments = Array.from({ length: Number(workerCount) }, (_, index) => {
   const port = String(Number(appPort) + index)
   const host = `127.0.0.1:${port}`

@@ -317,6 +317,20 @@ describe('deployment configuration', () => {
     expect(deploymentGuide).toContain('OIDC callback 的访问日志不得记录查询参数')
   })
 
+  it('applies the existing source rate limit to both documented OIDC start routes', () => {
+    const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
+    const locations = [...guide.matchAll(/location ~ ([^\n]+) \{([^}]+)\}/g)]
+    for (const pathname of ['/api/v1/auth/oidc/company/start', '/api/v1/account/oidc/company/link/start']) {
+      const location = locations.find(([, pattern]) => new RegExp(pattern!).test(pathname))
+      expect(location, pathname).toBeDefined()
+      expect(location![2]).toContain('limit_req zone=moeurl_oidc_start burst=10 nodelay;')
+      expect(location![2]).toContain('proxy_pass http://127.0.0.1:8080;')
+      expect(location![2]).toContain('include /etc/nginx/snippets/moeurl-proxy-headers.conf;')
+    }
+    expect(guide).toContain('POST /api/v1/account/oidc/*/link/start')
+    expect(guide).toContain('GET /api/v1/account/oidc/*/link/callback')
+  })
+
   it('applies path-only access and restricted error logging to both documented OIDC callbacks', () => {
     const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
     const locations = [...guide.matchAll(/location ~ ([^\n]+) \{([^}]+)\}/g)]

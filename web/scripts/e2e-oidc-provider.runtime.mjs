@@ -94,6 +94,9 @@ test('an occupied HTTPS listener makes the fixture exit and releases its HTTP li
 
 for (const [app, oidc, workers, expected] of [
   [20000, 19000, 4, false], [19001, 19000, 4, false], [8080, 64536, 1, false], [8080, 64532, 4, true],
+  [18080, 7080, 1, false], [18080, 7077, 4, false], [18080, 8080, 1, false], [18080, 8077, 4, false],
+  [18080, 7076, 4, true], [18080, 7081, 4, true], [18080, 8076, 4, true], [18080, 8081, 4, true],
+  [8080, 19000, 4, true],
 ]) test(`checks complete app/HTTP/HTTPS ranges ${app}/${oidc}/${workers}`, () => {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(new URL('../e2e/support.ts', import.meta.url).href)})`], { env: { ...process.env, MOEURL_E2E_PORT: String(app), MOEURL_E2E_OIDC_PORT: String(oidc), MOEURL_E2E_WORKERS: String(workers) }, encoding: 'utf8', windowsHide: true })
   assert.equal(result.status === 0, expected, result.stderr)

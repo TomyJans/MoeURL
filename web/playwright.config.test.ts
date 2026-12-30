@@ -86,6 +86,40 @@ describe('OIDC E2E port configuration', () => {
     await expect(import('./e2e/support')).rejects.toThrow(/MOEURL_E2E_OIDC_PORT/)
   })
 
+  it.each([
+    ['7080', '1'], ['7077', '4'], ['8080', '1'], ['8077', '4'],
+  ])('rejects HTTP or HTTPS listeners overlapping internal port 8080 for %s/%s', async (oidcPort, workers) => {
+    vi.stubEnv('MOEURL_E2E_PORT', '18080')
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', oidcPort)
+    vi.stubEnv('MOEURL_E2E_WORKERS', workers)
+    vi.resetModules()
+
+    await expect(import('./playwright.config')).rejects.toThrow(/E2E OIDC listeners.*8080/)
+  })
+
+  it.each(['7076', '7081', '8076', '8081'])('accepts OIDC listener ranges adjacent to internal port 8080 at %s', async (oidcPort) => {
+    vi.stubEnv('MOEURL_E2E_PORT', '18080')
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', oidcPort)
+    vi.stubEnv('MOEURL_E2E_WORKERS', '4')
+    vi.resetModules()
+
+    const { default: config } = await import('./playwright.config')
+    expect(config.webServer).toHaveLength(4)
+  })
+
+  it('keeps the default host application port valid with four isolated OIDC listeners', async () => {
+    vi.stubEnv('MOEURL_E2E_PORT', '8080')
+    vi.stubEnv('MOEURL_E2E_OIDC_PORT', '19000')
+    vi.stubEnv('MOEURL_E2E_WORKERS', '4')
+    vi.resetModules()
+
+    const { default: config } = await import('./playwright.config')
+    expect(config.webServer).toHaveLength(4)
+    expect((config.webServer as Array<{ env: Record<string, string> }>)[0]!.env).toMatchObject({
+      MOEURL_HTTP_PORT: '8080', MOEURL_E2E_OIDC_PORT: '19000', MOEURL_E2E_OIDC_HTTPS_PORT: '20000',
+    })
+  })
+
   it('shares validated HTTP and HTTPS ports with the Playwright Compose environment', async () => {
     vi.stubEnv('MOEURL_E2E_OIDC_PORT', '64535')
     vi.resetModules()
