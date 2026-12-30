@@ -92,3 +92,10 @@ PR #516 合并后，本维护分支通过普通 merge `d8b9b7b3395baa3b149c2380b
 提交 `ad1edb74`、`564d277e`、`1d9f25b8` 已签名。`66d11830` 实际 GPG 等待超时后按项目规则仅当次回退未签名。`d8b9b7b3` 未重新尝试签名而直接采用单提交回退，属于执行偏差，未改写已推送历史，全局签名设置未变。后续提交均先正常尝试签名。
 
 三项本地生成差异 `web/public/llms.txt`、`web/public/robots.txt` 与 `web/public/sitemap.xml` 保留在工作树中，未纳入 PR 提交。未发布或部署。
+
+
+### 域名排序提示清理
+
+master `5688aa6c` 的 push CI run `52730265204` 中 E2E 为 579 passed、1 failed，v0.27 reconnect 1280 场景的测试通知清理在枚举按钮后，点击等待经历 outside viewport、not stable 和 detached 而超时。该源运行没有 trace，未声称逐帧复现了同一退场时序。
+
+增加固定视口外通知按钮的真实浏览器回归后，旧清理逻辑稳定失败。修正只在测试清理 helper 中同轮调用已有 HTML button 的原生 click 关闭处理，避免等待退场通知的几何稳定性，并保留目标按钮最终为 0 的断言。排序成功／冲突提示、创建成功与真实业务动作断言均在清理之前保留，不用该 helper 替代产品关键交互。独立增量审查通过。Node 26.3.0、单次 4 workers 配置、四套 Compose 复用既有应用／OIDC 镜像时，完整 v0.27 文件含 setup 与新增回归 6/6 通过（1.8 分钟）；ESLint 和差异检查通过。准确新候选 CI 与 master push CI 另核。
