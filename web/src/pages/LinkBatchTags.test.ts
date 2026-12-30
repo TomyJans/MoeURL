@@ -56,6 +56,10 @@ describe.each(['own', 'admin'] as const)('%s batch tag confirmation', context =>
     const normalFetch = view.fetcher.getMockImplementation()!
     view.fetcher.mockImplementation((url, init) => String(url).endsWith('/selection') ? selecting.promise : normalFetch(url, init))
     await fireEvent.click(screen.getByTestId('batch-select-filtered'))
+    const writeText = vi.fn()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'links.actions.copy' })[0]!)
+    expect(writeText).not.toHaveBeenCalled()
     for (const id of ['short-link-page-copy', 'short-link-selected-copy', 'short-link-selected-markdown-copy', 'short-link-list-export', 'batch-enable', 'batch-disable', 'batch-delete']) {
       expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true)
     }

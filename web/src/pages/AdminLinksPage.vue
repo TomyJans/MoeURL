@@ -424,12 +424,7 @@ function beginBatchTransfer() {
   if (!canTransfer.value || batch.unavailable.value || rowWriteBlocked.value || queryClient.isFetching({ queryKey: listQueryKey.value, exact: true }) || queryClient.getQueryState(listQueryKey.value)?.isInvalidated !== false || !access.allows('update') || !batch.selected.value.length) return
   const targets = batch.selectedItems.value
   if (targets.length !== batch.selected.value.length || targets.some(link => !link.owner?.id || !link.owner.username || typeof link.owner.nickname !== 'string')) return
-  const transferTargets: Pick<AdminShortLink, 'id' | 'updatedAt' | 'url' | 'owner'>[] = []
-  for (const link of targets) {
-    if (!link.owner) return
-    transferTargets.push({ id: link.id, updatedAt: link.updatedAt, url: link.url, owner: { ...link.owner } })
-  }
-  batchTransferTargets.value = transferTargets
+  batchTransferTargets.value = targets.map(link => ({ id: link.id, updatedAt: link.updatedAt, url: link.url, owner: { ...link.owner! } }))
 }
 
 /** Resolves an authorized row from the live cache before dispatching a queued write. */
