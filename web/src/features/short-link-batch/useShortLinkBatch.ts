@@ -162,7 +162,7 @@ export function useShortLinkBatch<T extends { id: string } = { id: string }>(opt
   /** Resolves and atomically installs a server-bounded selection for the captured filters. */
   async function selectFiltered(input: ShortLinkSelectionInput) {
     const scope = access.identity.scope.value
-    if (unavailable.value || !options.ready.value || options.queryAvailable?.value === false || !scope.userId || !access.allows('read')) return
+    if (unavailable.value || deleteIds.value !== null || !options.ready.value || options.queryAvailable?.value === false || !scope.userId || !access.allows('read')) return
     selectionController?.abort()
     const controller = new AbortController()
     selectionController = controller

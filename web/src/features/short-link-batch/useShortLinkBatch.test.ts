@@ -43,6 +43,16 @@ function mount(context: 'own' | 'admin' = 'own', account: CurrentUser | null = u
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(batchShortLinks).mockReset().mockResolvedValue({ affectedCount: 1 }); vi.mocked(resolveShortLinkSelection).mockReset().mockResolvedValue([]); vi.mocked(me).mockResolvedValue({ user: user() }) })
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()) })
 describe('batch selection and atomic submission', () => {
+  it.each(['own', 'admin'] as const)('keeps a frozen delete selection when filter selection is requested in the same tick in %s', async context => {
+    const view = mount(context)
+    view.batch.toggle('one', true)
+    view.batch.openDelete()
+    await view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    expect(resolveShortLinkSelection).not.toHaveBeenCalled()
+    expect(view.batch.selected.value).toEqual(['one'])
+    expect(view.batch.deleteIds.value).toEqual(['one'])
+    expect(view.batch.selectionPending.value).toBe(false)
+  })
   it('requires administrative entry permission even when global read is granted', () => {
     const view = mount('admin', user(['short_link:read_all']))
     expect(view.access.canRead.value).toBe(false)

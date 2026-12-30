@@ -49,6 +49,23 @@ async function confirm(operation = 'add', tags = ' 项目 A \nComma, stays whole
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 describe.each(['own', 'admin'] as const)('%s batch tag confirmation', context => {
+  it('rejects filter selection emitted in the same tick as opening delete confirmation', async () => {
+    let activate!: () => void
+    let deleteTargets!: () => string[] | null
+    const stub = { props: ['state'], emits: ['select-filtered'], setup(props: Record<string, unknown>, { emit }: SetupContext) {
+      const state = props.state as { openDelete: () => void; deleteIds: { value: string[] | null } }
+      activate = () => { state.openDelete(); emit('select-filtered') }
+      deleteTargets = () => state.deleteIds.value
+      return {}
+    }, template: '<div />' }
+    const view = mount(context, permissions, stub)
+    await select()
+    activate()
+    await nextTick()
+    expect(view.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/selection'))).toHaveLength(0)
+    expect(screen.getAllByRole('checkbox').every(box => (box as HTMLInputElement).checked)).toBe(true)
+    expect(deleteTargets()).toEqual(links.map(link => link.id))
+  })
   it('locks copy, export and row writes while resolving the applied filter selection', async () => {
     const view = mount(context)
     await select()

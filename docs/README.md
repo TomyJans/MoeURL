@@ -2,7 +2,7 @@
 
 ## 当前实施（2026-12-30，v0.97.0）
 
-[选择当前筛选结果](product/scope-v0.97.0.md)已接入本人及管理员短链列表，服务端最多返回 100 项，超限时整次失败。当前正确工作树的 Go 全量测试通过，Node 26.3.0 下前端 305 个文件、7,582 项测试通过，但四项 coverage 尚未达到 100%，完整前端门禁未通过。独立审查及单次 4 workers E2E 仍待完成，未 push、合并、部署或发布。准确结果见验收记录。
+[选择当前筛选结果](product/scope-v0.97.0.md)已接入本人及管理员短链列表，服务端最多返回 100 项，超限时整次失败。较早实现输入的 Go 全量测试与 Node 26.3.0 下前端 305 个文件、7,582 项测试通过，随后实现和测试已有修改，不能将该结果归属于当前候选。后续 Selection 定向验证及独立实现复审已通过，实现和覆盖率修复已签名提交并 push 至 [PR #516](https://github.com/TomyJans/MoeURL/pull/516)。当前候选完整门禁及单次 4 workers E2E 继续按准确 PR CI 记录，尚未合并、部署或发布。历史提交的自动化结果不替代当前提交及目标环境发布证据。准确结果见验收记录。
 
 [v0.97.0 设计](specs/2026-12-30-v0.97.0-bounded-filter-selection-design.md)、[实施计划](implementation/v0.97.0-plan.md)、[任务](implementation/v0.97.0-tasks.md)和[验收](implementation/v0.97.0-acceptance.md)分别记录合同、步骤及实际结果。
 
