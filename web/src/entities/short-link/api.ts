@@ -32,6 +32,36 @@ export interface ShortLinkListInput {
 
 export type AdminShortLinkListInput = ShortLinkListInput
 
+export interface ShortLinkSelectionInput {
+  status: ShortLink['status'] | ''
+  q: string
+  tag: string
+  noteStatus: ShortLinkNoteStatus
+  noteQuery: string
+}
+
+export interface ShortLinkSelectionItem {
+  id: string
+  updatedAt: string
+  url: string
+  title: string
+  tags: string[]
+  owner?: { id: string; username: string; nickname: string }
+}
+
+const shortLinkSelectionItemSchema = z.strictObject({
+  id: z.string().min(1), updatedAt: z.iso.datetime({ offset: true }), url: z.url(),
+  title: z.string(), tags: z.array(z.string()), owner: z.strictObject({ id: z.string().min(1), username: z.string(), nickname: z.string() }).optional(),
+})
+const shortLinkSelectionResponseSchema = z.strictObject({ items: z.array(shortLinkSelectionItemSchema).max(100) })
+
+/** Resolves the bounded, filter-wide selection using the captured applied filters. */
+export async function resolveShortLinkSelection(input: ShortLinkSelectionInput, context: 'own' | 'admin', expectedUserId: string, signal: AbortSignal): Promise<ShortLinkSelectionItem[]> {
+  const path = context === 'admin' ? '/admin/short-link/selection' : '/short-link/selection'
+  const response = await apiPost<unknown>(path, input, signal, { 'X-MoeURL-Expected-User-ID': expectedUserId })
+  return parse(shortLinkSelectionResponseSchema, response.data).items
+}
+
 const publicShortLinkPreviewBaseSchema = {
   slug: z.string(),
   targetHost: z.string(),

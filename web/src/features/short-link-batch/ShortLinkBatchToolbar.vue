@@ -4,6 +4,7 @@
     <div class="batch-toolbar__actions">
       <slot name="copy" />
       <slot name="export" />
+      <v-btn data-testid="batch-select-filtered" size="small" color="primary" variant="tonal" :disabled="state.unavailable.value || state.deleteIds.value !== null" :loading="state.selectionPending.value" @click="$emit('select-filtered')">{{ t('batch.selectFiltered') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-tags" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('tags')">{{ t('batchTags.action') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-tag-rename" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('rename-tag')">{{ t('batchTagRename.action') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-note-clear" size="small" color="error" variant="tonal" :disabled="disabled" @click="$emit('clear-notes')">{{ t('batchNoteClear.action') }}</v-btn>
@@ -28,13 +29,13 @@
   </v-dialog>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends { id: string }">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { useShortLinkAccess, useShortLinkBatch } from './useShortLinkBatch'
 
-const props = defineProps<{ state: ReturnType<typeof useShortLinkBatch>; access: ReturnType<typeof useShortLinkAccess>; transfer?: boolean }>()
-defineEmits<{ transfer: []; tags: []; 'clear-notes': []; 'replace-notes': []; 'append-notes': []; 'rename-tag': [] }>()
+const props = defineProps<{ state: ReturnType<typeof useShortLinkBatch<T>>; access: ReturnType<typeof useShortLinkAccess>; transfer?: boolean }>()
+defineEmits<{ transfer: []; tags: []; 'clear-notes': []; 'replace-notes': []; 'append-notes': []; 'rename-tag': []; 'select-filtered': [] }>()
 const { t } = useI18n()
 const disabled = computed(() => props.state.unavailable.value || props.state.deleteIds.value !== null || props.state.selected.value.length === 0)
 </script>

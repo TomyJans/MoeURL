@@ -62,7 +62,14 @@ export function usePageLinksCopy(options: PageLinksCopyOptions) {
     if (items.length !== ids.length || itemIds.some(id => !id) || new Set(itemIds).size !== itemIds.length
       || ids.some(id => !itemIds.includes(id))) return undefined
     const byId = new Map(items.map(link => [link.id, link]))
-    if (ids.every(id => currentPageIds.includes(id))) return currentPage.items.filter(link => ids.includes(link.id))
+    const currentById = new Map(currentPage.items.map(link => [link.id, link]))
+    const selectedCurrentRows = ids.flatMap(id => {
+      const link = currentById.get(id)
+      return link ? [link] : []
+    })
+    if (selectedCurrentRows.some(link => !/^https?:\/\//.test(link.url) || /\p{Cc}/u.test(link.url)
+      || (options.format === 'markdown' && (typeof link.title !== 'string' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(link.title))))) return undefined
+    if (ids.every(id => currentPageIds.includes(id))) return currentPageIds.filter(id => ids.includes(id)).map(id => byId.get(id)!)
     return ids.map(id => byId.get(id)!)
   })
   const disabled = computed(() => pending.value || options.blocked.value || !visible.value || !options.access.allows('read')

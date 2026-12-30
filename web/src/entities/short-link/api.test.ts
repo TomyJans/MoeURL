@@ -11,6 +11,7 @@ import {
   getShortLinkStatistics,
   listAdminShortLinks,
   listShortLinks,
+  resolveShortLinkSelection,
   updateAdminShortLink,
   updateShortLink,
 } from './api'
@@ -23,6 +24,29 @@ const accessAndQuota = {
 }
 
 describe('short link api', () => {
+  it.each([
+    ['own', 'A', '/api/v1/short-link/selection'],
+    ['admin', 'B', '/api/v1/admin/short-link/selection'],
+  ] as const)('resolves a bounded filter selection for %s links with the captured identity', async (context, userId, path) => {
+    const items = [{ id: 'link-1', updatedAt: '2026-10-23T00:00:00.123Z', url: 'https://go.example.com/abc123', title: 'Title', tags: ['news'], ...(context === 'admin' ? { owner: { id: 'owner-id', username: 'alice', nickname: 'Alice' } } : {}) }]
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 0, message: 'OK', data: { items }, meta: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const controller = new AbortController()
+    const input = { status: 'active' as const, q: 'needle', tag: 'news', noteStatus: 'present' as const, noteQuery: 'memo' }
+
+    await expect(resolveShortLinkSelection(input, context, userId, controller.signal)).resolves.toEqual(items)
+    expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({
+      method: 'POST', signal: controller.signal,
+      headers: expect.objectContaining({ 'Content-Type': 'application/json', 'X-MoeURL-Expected-User-ID': userId }),
+      body: JSON.stringify(input),
+    }))
+  })
+
+  it('rejects a response that exceeds the bounded selection limit', async () => {
+    const items = Array.from({ length: 101 }, (_, index) => ({ id: `link-${index}`, updatedAt: '2026-10-23T00:00:00Z', url: 'https://go.example.com/abc123', title: '', tags: [] }))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 0, message: 'OK', data: { items }, meta: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await expect(resolveShortLinkSelection({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' }, 'own', 'A', new AbortController().signal)).rejects.toMatchObject({ code: 100001 })
+  })
+
   it.each([
     ['owner', listShortLinks],
     ['administrator', listAdminShortLinks],

@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'vue-sonner'
 import { me, type CurrentUser } from '@/entities/auth/api'
 import { batchShortLinks } from '@/entities/short-link/batch'
+import { resolveShortLinkSelection } from '@/entities/short-link/api'
 import { revokeAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 import { createDeferred } from '@/test/deferred'
 import { useShortLinkAccess, useShortLinkBatch } from './useShortLinkBatch'
 
 vi.mock('@/entities/auth/api', () => ({ me: vi.fn() }))
 vi.mock('@/entities/short-link/batch', () => ({ batchShortLinks: vi.fn() }))
+vi.mock('@/entities/short-link/api', () => ({ resolveShortLinkSelection: vi.fn() }))
 vi.mock('vue-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const clients: QueryClient[] = []
 const permissions = ['short_link:read_own', 'short_link:update_own', 'short_link:delete_own', 'admin:access', 'short_link:read_all', 'short_link:update_all', 'short_link:delete_all']
@@ -27,28 +29,154 @@ function mount(context: 'own' | 'admin' = 'own', account: CurrentUser | null = u
   const pageKey = ref('1:20')
   const ready = ref(true)
   const blocked = ref(false)
+  const queryAvailable = ref(true)
   const filter = ref('')
   let batch!: ReturnType<typeof useShortLinkBatch>
   let access!: ReturnType<typeof useShortLinkAccess>
   const view = render(defineComponent({ setup() {
     access = useShortLinkAccess(context)
-    batch = useShortLinkBatch({ context, access, ids: computed(() => ids.value), pageKey, ready, blocked, filters: computed(() => filter.value) })
+    batch = useShortLinkBatch({ context, access, ids: computed(() => ids.value), pageKey, ready, blocked, queryAvailable, filters: computed(() => filter.value) })
     return () => null
   } }), { global: { plugins: [[VueQueryPlugin, { queryClient: client }], createI18n({ legacy: false, locale: 'test', messages: {}, missingWarn: false })] } })
-  return { ...view, client, ids, pageKey, ready, blocked, filter, batch, access }
+  return { ...view, client, ids, pageKey, ready, blocked, queryAvailable, filter, batch, access }
 }
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(batchShortLinks).mockReset().mockResolvedValue({ affectedCount: 1 }); vi.mocked(me).mockResolvedValue({ user: user() }) })
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(batchShortLinks).mockReset().mockResolvedValue({ affectedCount: 1 }); vi.mocked(resolveShortLinkSelection).mockReset().mockResolvedValue([]); vi.mocked(me).mockResolvedValue({ user: user() }) })
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()) })
 describe('batch selection and atomic submission', () => {
+  it('requires administrative entry permission even when global read is granted', () => {
+    const view = mount('admin', user(['short_link:read_all']))
+    expect(view.access.canRead.value).toBe(false)
+  })
+  it('does not grant metadata actions through ordinary update permission', () => {
+    const view = mount()
+    expect(view.access.allows('tags')).toBe(false)
+    view.client.setQueryData(['auth', 'me'], { user: user([...permissions, 'short_link:set_metadata']) })
+    expect(view.access.allows('tags')).toBe(true)
+  })
+  it.each(['page', 'refresh', 'blocked', 'invalidation'])('retires a pending selection after %s changes even when the original state returns', async transition => {
+    const view = mount()
+    view.batch.toggle('one', true)
+    const request = createDeferred<Awaited<ReturnType<typeof resolveShortLinkSelection>>>()
+    vi.mocked(resolveShortLinkSelection).mockReturnValueOnce(request.promise)
+    const selecting = view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    if (transition === 'page') { view.pageKey.value = '2:20'; view.pageKey.value = '1:20' }
+    if (transition === 'refresh') { view.ready.value = false; view.ready.value = true }
+    if (transition === 'blocked') { view.blocked.value = true; view.blocked.value = false }
+    if (transition === 'invalidation') { view.queryAvailable.value = false; view.queryAvailable.value = true }
+    request.resolve([{ id: 'late', updatedAt: '2026-12-30T00:00:00Z', url: 'https://s.test/late', title: '', tags: [] }])
+    await selecting
+    expect(view.batch.selected.value).toEqual(['one'])
+    expect(view.batch.selectionPending.value).toBe(false)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid replacement sets atomically and does not start a resolver while unavailable', async () => {
+    const view = mount()
+    view.batch.toggle('one', true)
+    expect(view.batch.replaceSelection(Array.from({ length: 101 }, (_, index) => ({ id: String(index) })))).toBe(false)
+    expect(view.batch.replaceSelection([{ id: '' }])).toBe(false)
+    expect(view.batch.replaceSelection([{ id: 'a' }, { id: 'a' }])).toBe(false)
+    expect(view.batch.selected.value).toEqual(['one'])
+    view.blocked.value = true
+    expect(view.batch.replaceSelection([])).toBe(false)
+    await view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    expect(resolveShortLinkSelection).not.toHaveBeenCalled()
+  })
+
+  it('keeps a newer resolver locked when a retired resolver rejects', async () => {
+    const view = mount()
+    const retired = createDeferred<Awaited<ReturnType<typeof resolveShortLinkSelection>>>()
+    const active = createDeferred<Awaited<ReturnType<typeof resolveShortLinkSelection>>>()
+    vi.mocked(resolveShortLinkSelection).mockReturnValueOnce(retired.promise).mockReturnValueOnce(active.promise)
+    const oldSelecting = view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    view.ready.value = false
+    view.ready.value = true
+    const newSelecting = view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    retired.reject(new Error('retired private error'))
+    await oldSelecting
+    expect(view.batch.selectionPending.value).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
+    active.resolve([])
+    await newSelecting
+    expect(view.batch.selectionPending.value).toBe(false)
+    expect(view.batch.selected.value).toEqual([])
+  })
+  it('replaces the selection with the bounded server result for the captured filters', async () => {
+    const view = mount('admin')
+    const items = [{ id: 'a', updatedAt: '2026-12-30T00:00:00Z', url: 'https://s.test/a', title: 'A', tags: [], note: '', owner: { username: 'owner' } }]
+    vi.mocked(resolveShortLinkSelection).mockResolvedValueOnce(items as never)
+    view.batch.toggle('one', true)
+
+    const selecting = view.batch.selectFiltered({ status: 'active', q: 'needle', tag: 'work', noteStatus: 'present', noteQuery: 'memo' })
+    expect(view.batch.selectionPending.value).toBe(true)
+    expect(resolveShortLinkSelection).toHaveBeenCalledWith(
+      { status: 'active', q: 'needle', tag: 'work', noteStatus: 'present', noteQuery: 'memo' }, 'admin', 'A', expect.any(AbortSignal),
+    )
+    await selecting
+    expect(view.batch.selected.value).toEqual(['a'])
+    expect(view.batch.selectedItems.value).toEqual(items)
+    expect(view.batch.selectionPending.value).toBe(false)
+  })
+
+  it('keeps the previous selection when filter resolution fails or becomes stale', async () => {
+    const view = mount()
+    view.batch.toggle('one', true)
+    vi.mocked(resolveShortLinkSelection).mockRejectedValueOnce(new Error('private'))
+    await view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    expect(view.batch.selected.value).toEqual(['one'])
+    expect(toast.error).toHaveBeenCalledOnce()
+
+    const request = createDeferred<Array<{ id: string }>>()
+    vi.mocked(resolveShortLinkSelection).mockReturnValueOnce(request.promise as never)
+    const selecting = view.batch.selectFiltered({ status: '', q: 'old', tag: '', noteStatus: '', noteQuery: '' })
+    view.filter.value = 'new'
+    request.resolve([{ id: 'late' }])
+    await selecting
+    expect(view.batch.selected.value).toEqual([])
+    expect(view.batch.selectionPending.value).toBe(false)
+    expect(toast.error).toHaveBeenCalledOnce()
+  })
+
+  it('ignores a late filter-selection response after unmount', async () => {
+    const view = mount()
+    const request = createDeferred<Array<{ id: string }>>()
+    vi.mocked(resolveShortLinkSelection).mockReturnValueOnce(request.promise as never)
+    const selecting = view.batch.selectFiltered({ status: '', q: '', tag: '', noteStatus: '', noteQuery: '' })
+    view.unmount()
+    request.resolve([{ id: 'late' }])
+    await selecting
+    expect(view.batch.selected.value).toEqual([])
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+  it('atomically replaces selection snapshots and only refreshes them after a later successful read', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    clients.push(client); client.setQueryData(['auth', 'me'], { user: user() })
+    const items = ref([{ id: 'one', slug: 'cached-old' }])
+    const successfulReadRevision = ref(1)
+    let batch!: ReturnType<typeof useShortLinkBatch<{ id: string; slug: string }>>
+    render(defineComponent({ setup() {
+      batch = useShortLinkBatch({ context: 'own', access: useShortLinkAccess('own'), ids: computed(() => items.value.map(item => item.id)), items, pageKey: ref('1:20'), ready: ref(true), blocked: ref(false), filters: ref(''), successfulReadRevision })
+      return () => null
+    } }), { global: { plugins: [[VueQueryPlugin, { queryClient: client }], createI18n({ legacy: false, locale: 'test', messages: {}, missingWarn: false })] } })
+    expect(batch.replaceSelection([{ id: 'one', slug: 'server-new' }])).toBe(true)
+    expect(batch.selectedItems.value).toEqual([{ id: 'one', slug: 'server-new' }])
+    items.value = [{ id: 'one', slug: 'cached-old' }]
+    await nextTick()
+    expect(batch.selectedItems.value).toEqual([{ id: 'one', slug: 'server-new' }])
+    items.value = [{ id: 'one', slug: 'fresh-read' }]
+    successfulReadRevision.value++
+    await nextTick()
+    expect(batch.selectedItems.value).toEqual([{ id: 'one', slug: 'fresh-read' }])
+  })
   it('retains selected row snapshots across pages and refreshes them when that page returns', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
     clients.push(client); client.setQueryData(['auth', 'me'], { user: user() })
     const items = ref([{ id: 'one', slug: 'page-one-original' }])
     const ids = computed(() => items.value.map(item => item.id))
-    const pageKey = ref('1:20'), ready = ref(true), blocked = ref(false), filters = ref('')
-    let batch!: ReturnType<typeof useShortLinkBatch>
+    const pageKey = ref('1:20'), ready = ref(true), blocked = ref(false), filters = ref(''), successfulReadRevision = ref(1)
+    let batch!: ReturnType<typeof useShortLinkBatch<{ id: string; slug: string }>>
     render(defineComponent({ setup() {
-      batch = useShortLinkBatch({ context: 'own', access: useShortLinkAccess('own'), ids, items, pageKey, ready, blocked, filters })
+      batch = useShortLinkBatch({ context: 'own', access: useShortLinkAccess('own'), ids, items, pageKey, ready, blocked, filters, successfulReadRevision })
       return () => null
     } }), { global: { plugins: [[VueQueryPlugin, { queryClient: client }], createI18n({ legacy: false, locale: 'test', messages: {}, missingWarn: false })] } })
     batch.toggle('one', true)
@@ -59,6 +187,7 @@ describe('batch selection and atomic submission', () => {
     expect(batch.selectedItems.value).toEqual([{ id: 'one', slug: 'page-one-original' }])
 
     ready.value = false; pageKey.value = '1:20'; items.value = [{ id: 'one', slug: 'page-one-refreshed' }]
+    successfulReadRevision.value++
     ready.value = true; await nextTick()
     expect(batch.selectedItems.value).toEqual([{ id: 'one', slug: 'page-one-refreshed' }])
     filters.value = 'new filter'; await nextTick()
@@ -70,7 +199,7 @@ describe('batch selection and atomic submission', () => {
     clients.push(client); client.setQueryData(['auth', 'me'], { user: user() })
     const ids = ref(['orphan'])
     const items = ref<readonly { id: string; slug: string }[]>([])
-    let batch!: ReturnType<typeof useShortLinkBatch>
+    let batch!: ReturnType<typeof useShortLinkBatch<{ id: string; slug: string }>>
     render(defineComponent({ setup() {
       batch = useShortLinkBatch({
         context: 'own', access: useShortLinkAccess('own'), ids, items,
