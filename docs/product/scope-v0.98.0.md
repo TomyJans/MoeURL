@@ -2,7 +2,7 @@
 
 ## 状态与基线
 
-当前为正式合同设计阶段，功能尚未实现。已实际合并的开发基线为 `5688aa6c2f5f52b022042524028d30c9d3088b10`，其中 v0.97.0 的 [PR #516](https://github.com/TomyJans/MoeURL/pull/516) 已正常 squash 合并。该 PR 准确 head 的 11 项 CI、580 项实际 4 workers E2E 及两项机器人审查已通过，合并提交的 [master CI](https://github.com/TomyJans/MoeURL/actions/runs/52730265204) 在本合同建立时仍运行，不能提前作为基线验收通过。实现、验证、合并和发布分别见 [验收](../implementation/v0.98.0-acceptance.md)。
+正式合同已独立复审并签名提交，后端实现及真实 PostgreSQL 定向验证已完成，等待本批独立复审和提交；前端及完整候选门禁尚待。已实际合并的开发基线为 `5688aa6c2f5f52b022042524028d30c9d3088b10`，其中 v0.97.0 的 [PR #516](https://github.com/TomyJans/MoeURL/pull/516) 已正常 squash 合并。该 PR 准确 head 的 11 项 CI、580 项实际 4 workers E2E 及两项机器人审查已通过，合并提交的 [master CI](https://github.com/TomyJans/MoeURL/actions/runs/52730265204) 后续为 10/11 jobs 成功，既有 v0.27 E2E 失败，维护修复归属 PR #515。该失败不改写为通过，v0.98 已获准继续开发。实现、验证、合并和发布分别见 [验收](../implementation/v0.98.0-acceptance.md)。
 
 ## 盘点与选择
 
