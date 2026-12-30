@@ -2,7 +2,7 @@
 
 ## v0.96.0 设计中的增量契约
 
-[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。Task 4 已接入严格本人目录／start API、独立个人设置面板、中英和管理员双 callback 展示，前端及切片真实浏览器本地证据见验收第 9 节，独立审查和整版门禁保持后续。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
+[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。Task 4 已接入严格本人目录／start API、独立个人设置面板、中英和管理员双 callback 展示，前端及切片真实浏览器本地证据见验收第 9 节，Task 1–4 独立复审、Task 5 首次整分支审查及既有修复的定向补充复核已通过。完整本地门禁与后续补充验证保留各自输入归属，当前修复候选的准确 CI、后续审查闭环及正常合并交付继续单独核验。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
 
 ## 前端检查与仓库迁移维护
 

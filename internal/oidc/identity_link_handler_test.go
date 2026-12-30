@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/TomyJan/MoeURL/internal/auth"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
 
@@ -188,4 +190,60 @@ func TestIdentityLinkStartEscapedPasswordBoundary(t *testing.T) {
 		_, err = decodeIdentityLinkStart(httptest.NewRecorder(), linkRequest(t, "POST", "/", raw+" "))
 		require.ErrorIs(t, err, ErrInvalidInput)
 	})
+}
+
+// TestIdentityLinkCallbackLogsOnlyInfrastructureTypes keeps callback diagnostics bounded and credential-free.
+func TestIdentityLinkCallbackLogsOnlyInfrastructureTypes(t *testing.T) {
+	privateError := errors.New("PRIVATE-error subject=alice email=alice@example.test token=secret upstream-body")
+	for _, tc := range []struct {
+		name, key string
+		err       error
+	}{
+		{"unknown", "company", privateError},
+		{"wrapped unknown", "company", fmt.Errorf("PRIVATE-wrapper: %w", privateError)},
+		{"PostgreSQL", "company", &pgconn.PgError{Code: "XX000", Message: privateError.Error(), Detail: "PRIVATE-database-detail"}},
+		{"invalid provider key", "PRIVATE-provider@example.test", privateError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			h := NewIdentityLinkHandler(identityLinkPortReply{tc.err}, false, slog.New(slog.NewJSONHandler(&logs, nil)))
+			r := withProviderKey(httptest.NewRequest("GET", "/callback?state=PRIVATE-state&code=PRIVATE-code&error_description=PRIVATE-upstream", nil), tc.key)
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "PRIVATE-session"})
+			r.AddCookie(&http.Cookie{Name: identityLinkCookieName("PRIVATE-state"), Value: "PRIVATE-browser"})
+			w := httptest.NewRecorder()
+			h.Callback(w, r)
+			require.Equal(t, http.StatusSeeOther, w.Code)
+			require.Equal(t, "/profile?oidcLinkResult=failed", w.Header().Get("Location"))
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			require.Len(t, w.Result().Cookies(), 1)
+			require.NotEqual(t, auth.SessionCookieName, w.Result().Cookies()[0].Name)
+			require.Equal(t, -1, w.Result().Cookies()[0].MaxAge)
+			require.NotContains(t, logs.String(), "PRIVATE-")
+			require.NotContains(t, logs.String(), "alice")
+			require.NotContains(t, w.Body.String(), "PRIVATE-")
+			var entry map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &entry))
+			require.Equal(t, "oidc_request_failed", entry["msg"])
+			require.Equal(t, "identity_link_callback", entry["operation"])
+			require.Equal(t, fmt.Sprintf("%T", tc.err), entry["error_type"])
+			require.Contains(t, entry, "request_id")
+			if tc.key == "company" {
+				require.Equal(t, "company", entry["provider_key"])
+				require.Len(t, entry, 7)
+			} else {
+				require.NotContains(t, entry, "provider_key")
+				require.Len(t, entry, 6)
+			}
+		})
+	}
+	for _, err := range []error{nil, ErrIdentityLinkConflict, ErrIdentityNotAllowed, auth.ErrPasswordUnavailable, auth.ErrInvalidSession, ErrLoginFailed, auth.ErrLoginRateLimited, ErrProviderNotFound, ErrRuntimeUnavailable, ErrSecretUnavailable} {
+		t.Run(fmt.Sprintf("business rejection %v", err), func(t *testing.T) {
+			var logs bytes.Buffer
+			h := NewIdentityLinkHandler(identityLinkPortReply{err}, false, slog.New(slog.NewJSONHandler(&logs, nil)))
+			w := httptest.NewRecorder()
+			h.Callback(w, withProviderKey(httptest.NewRequest("GET", "/callback", nil), "company"))
+			require.Equal(t, http.StatusSeeOther, w.Code)
+			require.Empty(t, logs.String())
+		})
+	}
 }

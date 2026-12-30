@@ -99,7 +99,10 @@ func (h *IdentityLinkHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		result = "not_allowed"
 	case errors.Is(err, auth.ErrInvalidSession):
 		result = "session_expired"
+	case errors.Is(err, ErrLoginFailed), errors.Is(err, auth.ErrLoginRateLimited), errors.Is(err, ErrProviderNotFound), errors.Is(err, ErrRuntimeUnavailable), errors.Is(err, ErrSecretUnavailable):
+		result = "failed"
 	default:
+		h.transport.logFailure(r, "identity_link_callback", key, err)
 		result = "failed"
 	}
 	http.Redirect(w, r, "/profile?oidcLinkResult="+result, http.StatusSeeOther)

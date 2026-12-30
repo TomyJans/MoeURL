@@ -144,7 +144,7 @@ PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
 printf '%s/api/v1/auth/oidc/<provider-key>/callback\n' "$PUBLIC_BASE_URL"
 ```
 
-v0.96.0 的本人绑定使用独立回调。升级到含该后端的版本时，在同一个 IdP 客户端追加 `${MOEURL_PUBLIC_BASE_URL}/api/v1/account/oidc/{providerKey}/link/callback`，并保留原登录回调 `${MOEURL_PUBLIC_BASE_URL}/api/v1/auth/oidc/{providerKey}/callback`。将占位提供商 key 替换为实际值。管理 API 的 `linkCallbackUrl` 和 `callbackUrl` 分别给出这两个地址。管理页面并列显示“登录回调 URI”和“账号绑定回调 URI”，并提示在同一 IdP 客户端追加允许 URI。两个入口共用既有部署密钥，绑定回调的日志同样只记录路径。
+v0.96.0 的本人绑定使用独立回调。升级到含该后端的版本时，在同一个 IdP 客户端追加 `${PUBLIC_BASE_URL}/api/v1/account/oidc/{providerKey}/link/callback`，并保留原登录回调 `${PUBLIC_BASE_URL}/api/v1/auth/oidc/{providerKey}/callback`。两个地址均使用上一步已去除末尾斜杠、保留非默认 HTTPS 端口的 `PUBLIC_BASE_URL`。将占位提供商 key 替换为实际值。管理 API 的 `linkCallbackUrl` 和 `callbackUrl` 分别给出这两个地址。管理页面并列显示“登录回调 URI”和“账号绑定回调 URI”，并提示在同一 IdP 客户端追加允许 URI。两个入口共用既有部署密钥，绑定回调的日志同样只记录路径。
 
 反向代理必须保留外部 HTTPS 地址语义。OIDC callback 的访问日志不得记录查询参数，公开工单和调试日志同样不得包含 `code` 或 `state`；只记录请求方法、路径、状态码和必要的运维字段。MoeURL 只使用配置的公共地址生成 callback，不信任请求 `Host`。`ValidateEnabledProviderRuntime` 通过 `SecretBox.Open` 解密已启用 provider 的 `ClientSecretCiphertext`；原始 `MOEURL_OIDC_ENCRYPTION_KEY` 不可用时，没有受支持的在线绕过流程。要保留既有 provider 和 `external_identity`，唯一受支持的恢复路径是从受保护备份恢复原始密钥；数据库恢复时必须同时恢复该密钥，详见 [PostgreSQL 备份与隔离恢复](backup-and-restore.md)。
 

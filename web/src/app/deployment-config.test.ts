@@ -370,6 +370,19 @@ describe('deployment configuration', () => {
     expect(readme).toContain('`${PUBLIC_BASE_URL}/api/v1/auth/oidc/<provider-key>/callback`')
   })
 
+  it.each(['https://go.example.com', 'https://go.example.com/', 'https://go.example.com:8443/'])('keeps documented login and identity-link callbacks canonical for %s', (origin) => {
+    const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
+    const section = guide.split('v0.96.0 的本人绑定')[1]!.split('反向代理必须')[0]!
+    const formulas = [...section.matchAll(/\$\{(PUBLIC_BASE_URL|MOEURL_PUBLIC_BASE_URL)\}(\/api\/v1\/(?:account|auth)\/oidc\/\{providerKey\}\/(?:link\/)?callback)/g)]
+    expect(formulas).toHaveLength(2)
+    const variables: Record<string, string> = { PUBLIC_BASE_URL: origin.replace(/\/$/, ''), MOEURL_PUBLIC_BASE_URL: origin }
+    for (const formula of formulas) {
+      const callbackPath = formula[2]!.replace('{providerKey}', 'company')
+      expect(variables[formula[1]!] + callbackPath).toBe(new URL(callbackPath, origin).href)
+    }
+    expect(guide).toContain('PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"')
+  })
+
   it('anchors README production Compose commands to the deployment helper', () => {
     const readme = readFileSync(resolve(repositoryRoot, 'README.md'), 'utf8')
     const dockerSection = readme.slice(

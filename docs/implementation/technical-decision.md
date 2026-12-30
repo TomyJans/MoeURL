@@ -2,7 +2,7 @@
 
 ## v0.96.0 设计中的身份绑定
 
-[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。Task 1–3 已增加当前密码证明、临时尝试和独立 HTTP 绑定闭环，装配在 `internal/app/app.go`，复用同一个 `auth.Service`，Task 4 已接入独立本人面板、严格 DTO 和管理双 callback 展示，其本地前端／切片浏览器证据见验收第 9 节，独立审查与整版交付保持后续，证据见[验收](v0.96.0-acceptance.md)。
+[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。Task 1–3 已增加当前密码证明、临时尝试和独立 HTTP 绑定闭环，装配在 `internal/app/app.go`，复用同一个 `auth.Service`，Task 4 已接入独立本人面板、严格 DTO 和管理双 callback 展示，其本地前端／切片浏览器证据见验收第 9 节，Task 1–4 独立复审、Task 5 首次整分支审查及既有修复的定向补充复核已通过。本地完整与补充门禁保留各自输入归属，当前修复候选的准确 CI、后续审查闭环与整版交付继续单独核验，证据见[验收](v0.96.0-acceptance.md)。
 
 ## 前端检查资源边界
 
@@ -800,4 +800,4 @@ Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HT
 
 Task 5 的标准 Compose 首轮在 Windows 宿主四份只读文件挂载创建阶段达到原 600 秒启动上限，浏览器尚未开始。测试 IdP 因此改用专用 `web/e2e/Dockerfile.oidc`，以最小 context COPY 原四份公开测试资产。首个 webServer 先构建一次本轮共享 fixture 镜像，四个隔离 Compose project 随后使用同一镜像启动各自的 IdP 容器。应用已预构建时不重新编译应用，默认路径仍构建各自应用。启动 helper 保持原清理、错误传播及原有超时，生产 Dockerfile 和业务断言保持原规则。
 
-绑定 start 的有界 JSON 正文上限使用 32 KiB，容纳 4096 UTF-8 字节原始密码最坏六倍转义与对象包装，解码后的 4096 字节上限及严格 Unicode／JSON 检查保持。前端取消只使该次操作的导航和普通反馈失效，同一 userId 与登录 epoch 的迟到 401 仍调用既有身份恢复；换账号或同账号新登录 epoch 的旧响应继续隔离。
+绑定 start 的有界 JSON 正文上限使用 32 KiB，容纳 4096 UTF-8 字节原始密码最坏六倍转义与对象包装，解码后的 4096 字节上限及严格 Unicode／JSON 检查保持。前端取消只使该次操作的导航和普通反馈失效。面板仍挂载且处于 active 状态时，同一 userId 与登录 epoch 的迟到 401 仍调用既有身份恢复。面板卸载或不再 active 后，该响应不调用身份恢复。换账号或同账号新登录 epoch 的旧响应继续隔离。
