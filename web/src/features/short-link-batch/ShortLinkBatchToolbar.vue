@@ -7,6 +7,7 @@
       <v-btn data-testid="batch-select-filtered" size="small" color="primary" variant="tonal" :disabled="state.unavailable.value || state.deleteIds.value !== null" :loading="state.selectionPending.value" @click="$emit('select-filtered')">{{ t('batch.selectFiltered') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-tags" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('tags')">{{ t('batchTags.action') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-tag-rename" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('rename-tag')">{{ t('batchTagRename.action') }}</v-btn>
+      <v-btn v-if="access.canTag.value" data-testid="batch-tag-merge" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('merge-tags')">{{ t('batchTagMerge.action') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-note-clear" size="small" color="error" variant="tonal" :disabled="disabled" @click="$emit('clear-notes')">{{ t('batchNoteClear.action') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-note-replace" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('replace-notes')">{{ t('batchNoteReplace.action') }}</v-btn>
       <v-btn v-if="access.canTag.value" data-testid="batch-note-append" size="small" color="primary" variant="tonal" :disabled="disabled" @click="$emit('append-notes')">{{ t('batchNoteAppend.action') }}</v-btn>
@@ -35,7 +36,7 @@ import { useI18n } from 'vue-i18n'
 import type { useShortLinkAccess, useShortLinkBatch } from './useShortLinkBatch'
 
 const props = defineProps<{ state: ReturnType<typeof useShortLinkBatch<T>>; access: ReturnType<typeof useShortLinkAccess>; transfer?: boolean }>()
-defineEmits<{ transfer: []; tags: []; 'clear-notes': []; 'replace-notes': []; 'append-notes': []; 'rename-tag': []; 'select-filtered': [] }>()
+defineEmits<{ transfer: []; tags: []; 'clear-notes': []; 'replace-notes': []; 'append-notes': []; 'rename-tag': []; 'merge-tags': []; 'select-filtered': [] }>()
 const { t } = useI18n()
 const disabled = computed(() => props.state.unavailable.value || props.state.deleteIds.value !== null || props.state.selected.value.length === 0)
 </script>

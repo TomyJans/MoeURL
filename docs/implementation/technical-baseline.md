@@ -1,8 +1,8 @@
 # 技术基线
 
-## v0.98.0 标签合并设计契约
+## v0.98.0 标签合并契约
 
-规划 `POST /api/v1/short-link/batch-tag-merge` 与管理对应端点，请求严格 `{items,fromTags,toTag}`，items 1–100、fromTags 2–10，标签最多 32 scalar，body 64 KiB，成功只含 changedCount／unchangedCount 且总和等于选择数。5 秒 WithAuditTx，全部 no-store，复用原错误码与字段名审计，不修改 SQL 语义时不生成 SQLC。来源每行 LF／CRLF 解析，单个标签先拒 raw 控制与损坏 Unicode 再 Go trim。 当前仅正式合同，未实现或验收，准确状态见 [v0.98 验收](v0.98.0-acceptance.md)。
+新增 `POST /api/v1/short-link/batch-tag-merge` 与管理对应端点，请求严格 `{items,fromTags,toTag}`，items 1–100、fromTags 2–10，标签最多 32 scalar，body 64 KiB，成功只含 changedCount／unchangedCount 且总和等于选择数。5 秒 WithAuditTx，全部 no-store，复用原错误码与字段名审计，不修改 SQL 语义时不生成 SQLC。来源每行 LF／CRLF 解析，单个标签先拒 raw 控制与损坏 Unicode 再 Go trim。正式合同和后端切片已独立复审并签名提交，前端实现及定向验证已完成，前端冻结复审和准确完整候选 CI 尚待，准确状态见 [v0.98 验收](v0.98.0-acceptance.md)。
 
 ## v0.97.0 当前筛选选择增量契约
 
