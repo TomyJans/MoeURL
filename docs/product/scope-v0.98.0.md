@@ -2,7 +2,7 @@
 
 ## 状态与基线
 
-正式合同与后端切片已独立复审并签名提交，后端 Task 2 提交为 `318abacf8667f6f2bb86315b5b8748d2b39ef51d`。前端实现和定向验证经 23/23 冻结复审通过，已签名提交 `3e45152fbaea9b0c684b7bc65bb991a392dc53bd`。新增 4 个浏览器场景静态检查通过，完整候选门禁和实际浏览器仍待。后端新增三源文件 coverage 100.00%，前端新增四源文件四项 coverage 100%，均属于定向结果。开发基线 `5688aa6c2f5f52b022042524028d30c9d3088b10` 的 v0.97.0 [PR #516](https://github.com/TomyJans/MoeURL/pull/516) 已正常 squash 合并，准确 PR CI 通过，准确 [master CI](https://github.com/TomyJans/MoeURL/actions/runs/52730265204) 后续为 10/11 jobs 成功、既有 v0.27 E2E 失败，维护修复归属 PR #515。该失败保留，v0.98 已获准继续开发。实现、验证、合并和发布分别见 [验收](../implementation/v0.98.0-acceptance.md)。
+正式合同与后端切片已独立复审并签名提交，后端 Task 2 提交为 `318abacf8667f6f2bb86315b5b8748d2b39ef51d`。前端实现和定向验证经 23/23 冻结复审通过，已签名提交 `3e45152fbaea9b0c684b7bc65bb991a392dc53bd`。新增 4 个浏览器场景静态检查通过。准确历史候选 `c99ae626331c632fe08ac9c89f08c1bbf42e4460` 的 [CI 52745810882](https://github.com/TomyJans/MoeURL/actions/runs/52745810882) 已完成 11/11，实际 4 workers E2E 584/584。导航稳定性修复和维护 PR #515 已通过各自冻结复审并正常合入，当前候选 `1040f151cf88a3650eb53b4a815efa32614c257a` 的 [CI 52752886887](https://github.com/TomyJans/MoeURL/actions/runs/52752886887) 正在运行。当前候选门禁、机器人审查、正常集成及准确 master CI 继续独立留证，尚未部署发布。后端新增三源文件 coverage 100.00%，前端新增四源文件四项 coverage 100%，均属于定向结果。开发基线 `5688aa6c2f5f52b022042524028d30c9d3088b10` 的 v0.97.0 [PR #516](https://github.com/TomyJans/MoeURL/pull/516) 已正常 squash 合并，准确 PR CI 通过，准确 [master CI](https://github.com/TomyJans/MoeURL/actions/runs/52730265204) 后续为 10/11 jobs 成功、既有 v0.27 E2E 失败，维护修复归属 PR #515。该失败保留，v0.98 已获准继续开发。实现、验证、合并和发布分别见 [验收](../implementation/v0.98.0-acceptance.md)。
 
 ## 盘点与选择
 
