@@ -158,6 +158,8 @@
                       density="compact"
                       :error-messages="resetPasswordErrors[item.id]"
                       :label="t('adminUsers.labels.newPassword')"
+                      :hint="t('adminUsers.passwordResetSessionNotice')"
+                      persistent-hint
                       :disabled="item.builtin || writeLocked"
                       type="password"
                       variant="outlined"
@@ -196,6 +198,7 @@
 import { toast } from 'vue-sonner'
 import { computed, defineComponent, onBeforeUnmount, reactive, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { useDateTimeDisplay } from '@/shared/preferences/useDateTimeDisplay'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -204,7 +207,7 @@ import { listUserGroups, userGroupQueryKey } from '@/entities/user-group/api'
 import { me } from '@/entities/auth/api'
 import type { UserSummary } from '@/entities/user/api'
 import { useAvatarText } from '@/shared/user/useAvatarText'
-import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
+import { revokeAccountIdentity, useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 import UserGroupChangeDialog from '@/features/user-group-change/UserGroupChangeDialog.vue'
 import UserBatchGroupChangeDialog from '@/features/user-batch-group-change/UserBatchGroupChangeDialog.vue'
 import SupplementalGroupMembershipDialog from '@/features/user-supplemental-group-management/SupplementalGroupMembershipDialog.vue'
@@ -212,6 +215,7 @@ import { aliases } from 'vuetify/iconsets/mdi-svg'
 import { useUserBatchGroupChange } from '@/features/user-batch-group-change/useUserBatchGroupChange'
 
 const { t } = useI18n()
+const router = useRouter()
 const { format } = useDateTimeDisplay()
 const queryClient = useQueryClient()
 const identity = useAccountIdentity()
@@ -348,13 +352,18 @@ watch(
 )
 
 /** Runs one legacy write with the same page mutex and login-epoch guard as batch operations. */
-async function singleWrite(id: string, write: () => Promise<unknown>) {
+async function singleWrite(id: string, write: () => Promise<unknown>, revokesOwnSession = false) {
   if (writeLocked.value) return
   const scope = identity.scope.value
   const revision = pageRevision
   singlePending.value = id
   try {
     await write()
+    if (revokesOwnSession && id === scope.userId && identity.isCurrent(scope)) {
+      void revokeAccountIdentity(queryClient, true)
+      if (alive) void router.replace('/login?redirect=/admin/user')
+      return
+    }
     if (!alive || revision !== pageRevision || !identity.isCurrent(scope) || !canChangeGroup.value) return
     toast.success(t('feedback.saved'))
     await batch.reload()
@@ -399,7 +408,7 @@ function resetPassword(item: UserSummary) {
   void singleWrite(item.id, () => resetUserPassword({
     id: item.id,
     password,
-  }))
+  }), true)
 }
 
 /** Toggles a user's edit panel and closes the competing actions panel. */

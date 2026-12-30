@@ -74,6 +74,8 @@ test('applies system branding while preserving a recoverable OIDC-only login pat
     expect((await deleteProvider(page, provider)).code).toBe(340104)
 
     visitorContext = await browser.newContext({
+      // This visitor follows the local IdP's public self-signed HTTPS endpoint.
+      ignoreHTTPSErrors: true,
       baseURL,
       locale: 'fr-FR',
       viewport: { width: 320, height: 720 },

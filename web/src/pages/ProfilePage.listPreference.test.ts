@@ -30,7 +30,7 @@ it('explicitly saves and clears the independent list default with its full CAS r
     } else throw new Error('Unexpected request ' + path)
     return new Response(JSON.stringify({ code: 0, message: '', data }))
   }))
-  render(ProfilePage, { global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs: { ...componentStubs, PasswordChangePanel: true, AccountPreferencesPanel: true, DomainPreferencePanel: true, TimeZonePreferencePanel: true, RedirectPreferencePanel: true, PreferenceSwitcher: true } } })
+  render(ProfilePage, { global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs: { ...componentStubs, OIDCIdentityLinkPanel: true, PasswordChangePanel: true, AccountPreferencesPanel: true, DomainPreferencePanel: true, TimeZonePreferencePanel: true, RedirectPreferencePanel: true, PreferenceSwitcher: true } } })
   const select = await screen.findByLabelText('listPreference.pageSize')
   await waitFor(() => expect(select).toHaveProperty('disabled', false))
   await fireEvent.update(select, '50')

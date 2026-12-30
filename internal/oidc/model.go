@@ -34,6 +34,7 @@ type Provider struct {
 	GroupMapping           GroupMappingConfig `json:"groupMapping"`
 	Enabled                bool               `json:"enabled"`
 	CallbackURL            string             `json:"callbackUrl"`
+	LinkCallbackURL        string             `json:"linkCallbackUrl"`
 	UpdatedAt              string             `json:"updatedAt"`
 }
 

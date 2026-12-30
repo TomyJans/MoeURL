@@ -1,6 +1,12 @@
 # 技术基线
 
+## v0.96.0 设计中的增量契约
+
+[身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。Task 4 已接入严格本人目录／start API、独立个人设置面板、中英和管理员双 callback 展示，前端及切片真实浏览器本地证据见验收第 9 节，Task 1–4 独立复审、Task 5 首次整分支审查及既有修复的定向补充复核已通过。完整本地门禁与后续补充验证保留各自输入归属，当前修复候选的准确 CI、后续审查闭环及正常合并交付继续单独核验。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
+
 ## 前端检查与仓库迁移维护
+
+四 worker E2E 仍为一次 `pnpm test:e2e --workers=4`，各 worker 使用独立 Compose project、端口及数据库。CI 显式预构建并传入应用和 OIDC 镜像 tag，全部 worker 的 `MOEURL_E2E_BUILD_OIDC` 为 `0`。默认本地入口未设置 `MOEURL_E2E_OIDC_IMAGE` 时，每个 worker 使用 `${composeProjectName}-oidc-test`，在自身同步构建成功后再执行 `up --no-build`，不依赖另一个 worker 的启动顺序。
 
 前端仍使用 `web/package.json` 声明的 Node.js 26.x 和 pnpm。Vitest 最多并行 4 个 worker，限制共享运行机同时创建的 jsdom 实例及真实二维码编码任务；`pnpm test` 和 `pnpm test:coverage` 共用该配置，覆盖率阈值仍为四项 100%，不额外放宽超时。
 
@@ -1229,3 +1235,23 @@ v0.95.0 新增 OIDC Provider 组映射 JSONB 配置及其 SQLC 读写查询。�
 管理用户列表保留手工 `supplementalGroups`，另以可省略的只读 `oidcSupplementalGroups` 返回有效自动组的去重 `key`／`name` 摘要。手工完整集合写入和 CAS 不变，不接收该只读字段。用户组列表及自定义组更新响应的 `oidcMappingReferenceCount` 统计所有配置目标引用，包含停用来源，与 `memberCount` 独立。有引用的空组删除返回业务码 `300207` 和 HTTP `200`。前端阻止确认删除，服务端保留组锁、CAS、删除条件和 FK，并在过期目录被拒绝时刷新，不自动重放写入。
 
 管理接口继续使用 API v1 语义路径和业务错误码，Provider 更新遵循 updated_at 乐观并发，并完整替换组映射配置；省略 `groupMapping` 会保存禁用的空配置并清空该 Provider 的自动关系。callback 使用已验证 ID Token 顶层 claim，映射关闭时不解析组 claim。真实测试覆盖 PostgreSQL migration、callback、Resolver、Provider API、管理页面保存与移除、窄屏布局、未知 claim 值允许登录并清空当前身份来源旧授权，以及缺失 claim 等异常输入拒绝登录的路径。
+
+## v0.96.0 绑定尝试数据基线
+
+Task 2 新增 Goose `00053_oidc_identity_link_attempt.sql` 与 `queries/oidc_identity_link.sql`，仍通过 `go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate` 生成数据库访问代码。四类摘要强制 32 bytes，verifier 密文非空，提供商和本人外键按物理删除级联。尝试五分钟 TTL 由数据库时钟生成，消费以 state／浏览器摘要为条件原子删除并返回数据库时间，清理固定每批 500 条并使用 `SKIP LOCKED`。
+
+目录查询仅返回 key、displayName、数据库可用性和本人的 linked 状态，包含本人已绑定的软删除来源。业务层须再检查运行配置和当前 actor。审计查询将 actor 与 resource 同时固定为传入的本人 UUID，元数据固定为 `user`／`credential_change`／`external_identity`，不得接收 provider 或 subject 值。准确账号／Session 的事务前提复用既有 auth 查询。Task 3 已补齐业务集成，数据层历史证据与完整版本门禁分别见 [v0.96.0 计划](v0.96.0-plan.md)和[验收](v0.96.0-acceptance.md)。
+
+## v0.96.0 后端本人绑定基线
+
+Task 3 新增 `GET /api/v1/account/oidc/identities`、`POST /api/v1/account/oidc/{providerKey}/link/start` 和独立 `GET /api/v1/account/oidc/{providerKey}/link/callback`。前两个入口强制单个规范 UUID 的 expected-user header，回调通过已消费 attempt、准确原始 Session Cookie 和浏览器证明识别本人。全部入口使用 no-store，开始只接受 32 KiB 内的严格单对象 JSON，容纳 4096 UTF-8 字节原始密码的最坏 JSON 转义与对象包装，解码后的密码长度上限保持 4096 字节。内部 Start 的四字段均禁止 JSON 序列化，处理器仅公开 authorizationUrl／expiresAt 两字段。
+
+绑定使用独立 16 个 start 和 8 个 callback 槽位，操作期限为 10 秒。密码证明复用同一个 `auth.Service`，事务外完成；最终事务依次锁 Provider、外部身份 advisory、本人和准确 Session。只创建 `external_identity` 及同事务固定元数据审计，同本人重放为 no-op，不写组、账号资料或 Session。只有身份插入的唯一约束错误映射统一冲突，审计存储错误保留基础设施分类。
+
+应用在 `internal/app/app.go` 接入服务和每分钟清理，一轮至多四批，每批 SQL 固定 500 条并跳过持锁记录。Provider 管理 DTO 追加 `linkCallbackUrl`，原 `callbackUrl` 保留。IdP 同一客户端须并列登记两个 URI，无新增环境密钥。Task 4 已接入严格前端 DTO、管理展示与个人面板，切片本地证据见验收第 9 节。后端验证与尚缺门禁见[验收第 8 节](v0.96.0-acceptance.md#8-task-3-后端本人绑定闭环本地证据)。
+
+Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任限定在实际导航到本地授权端点的隔离上下文，具体为 v0.7、v0.31 和 v0.96 的规格上下文，以及 v0.9 显式创建的 visitorContext。v0.9 的管理员 page 和 restoredContext 保持默认证书校验。初版只覆盖 v0.7 与 v0.96，遗漏两份旧规格的 3 个场景，独立审查 M1 经真实 RED 后完成定向修复，准确证据见验收第 9.1 节。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。
+
+标准 E2E 的 IdP 通过 `web/e2e/Dockerfile.oidc` 构建，最小 context 仅包含 provider、client-auth 和两份公开测试证书资产。Compose 不再依赖这些资产的宿主文件挂载。CI 在启动 worker 前同步构建应用与 IdP 镜像，通过 `MOEURL_E2E_APP_IMAGE` 和 `MOEURL_E2E_OIDC_IMAGE` 传入外部 tag，全部 worker 跳过对应构建。本地未设置 `MOEURL_E2E_OIDC_IMAGE` 时，每个 worker 使用 `${composeProjectName}-oidc-test` 独立 tag，通过 `web/scripts/e2e-compose-start.mjs` 同步完成自身 IdP 构建后再执行 `up --no-build`，各自保持独立容器、网络、数据库和端口。预构建应用路径跳过应用构建，默认路径保留每个 project 的应用构建。`pnpm test:e2e-compose` 在 Node 运行时验证构建顺序、四 worker 各自独立构建、错误传播及隔离 project 校验，CI 在完整 E2E 前运行该入口。原 600 秒启动上限、用例断言和重试策略保持。
+
+管理员重置密码继续使用原管理接口和权限。`ResetPassword` 在同一个审计事务的同一 `Queries` 上，只有目标密码更新成功且影响行数大于 0 后才调用既有 `RevokePasswordUserSessions`。数据库先持有目标账号行锁，再撤销该用户全部 Session，不请求绑定 attempt 或 Provider 锁。Start 和 Callback 在取得同一账号锁后通过新语句重查准确 Session，因此重置先提交会同时阻断密码证明至尝试创建、外部交互至最终提交两个窗口。撤销失败时密码及审计一并回滚，无目标、builtin 和无关用户的原语义保持。目标所有设备须重新登录，管理员自重置亦然，已先提交的绑定不会删除。此修正不增加 schema、SQLC 查询、证明返回字段或 API 业务码。

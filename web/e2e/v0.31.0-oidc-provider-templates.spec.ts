@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test'
 import type { Page, Request, TestInfo } from '@playwright/test'
 import { e2eAdminPassword, e2eAdminUsername, e2eOIDCPort, expectNoHorizontalOverflow, serializedPayloadIncludesSecret } from './support'
 
-test.use({ serviceWorkers: 'block', actionTimeout: 10_000 })
+// Only this real local-IdP spec trusts the public test certificate.
+test.use({ serviceWorkers: 'block', actionTimeout: 10_000, ignoreHTTPSErrors: true })
 const issuerURL = `http://127.0.0.1:${e2eOIDCPort}`
 const clientSecret = 'e2e-client-secret'
 const providerPath = '/api/v1/admin/oidc/provider/'

@@ -1,6 +1,12 @@
 # 技术选型决策
 
+## v0.96.0 设计中的身份绑定
+
+[本版设计](../superpowers/specs/2026-12-29-v0.96.0-account-identity-linking-design.md)选择独立五分钟 attempt 表与 callback，复用现有 auth.Service 密码槽位、失败窗口和 OIDC 协议库。新增身份和纯元数据审计同事务，不进入登录 resolver，不签发 Session 或同步组。IdP 需要追加独立 callback URI，保留原登录 URI。Task 1–3 已增加当前密码证明、临时尝试和独立 HTTP 绑定闭环，装配在 `internal/app/app.go`，复用同一个 `auth.Service`，Task 4 已接入独立本人面板、严格 DTO 和管理双 callback 展示，其本地前端／切片浏览器证据见验收第 9 节，Task 1–4 独立复审、Task 5 首次整分支审查及既有修复的定向补充复核已通过。本地完整与补充门禁保留各自输入归属，当前修复候选的准确 CI、后续审查闭环与整版交付继续单独核验，证据见[验收](v0.96.0-acceptance.md)。
+
 ## 前端检查资源边界
+
+Playwright 的单次完整套件可启动四个隔离 Compose 环境。CI 先构建应用与 OIDC 测试镜像，再通过 `MOEURL_E2E_APP_IMAGE` 和 `MOEURL_E2E_OIDC_IMAGE` 将准确 tag 传给全部 worker；外部 OIDC tag 存在时各 worker 均跳过构建。本地未提供 OIDC tag 时，各 worker 使用自身 Compose project 的独立镜像名，并同步完成该镜像构建后再启动，避免并发启动等待另一个 worker 尚未完成的共享 tag。镜像层仍由 Docker 缓存复用。
 
 Vitest 将 worker 上限固定为 4，保持测试隔离和真实二维码编码断言，限制共享运行机同时创建的 jsdom 实例及真实二维码编码任务。默认测试与覆盖率命令使用同一配置，不通过提高等待时间或降低覆盖率阈值绕过失败。公开发现文件继续使用既有生成器，并以回归测试防止已提交产物漂移；仓库迁移更新远端和用户可见源码链接，包含历史验收文档中的仓库 URL，但不改变原证据标识、本机归档路径或 Go module 身份。
 
@@ -785,3 +791,17 @@ OIDC Provider 的组映射配置保存在 oidc_provider.group_mapping JSONB 中�
 身份 Resolver 在读取最终权限时合并手动成员关系与自动映射关系，自动关系按来源隔离，重复登录会以当前 claim 快照同步。Provider 管理 API 使用现有 updated_at 乐观并发，保存、移除和冲突均由真实 API 与中英文 Vuetify 管理界面表达。
 
 管理用户列表按手工与 OIDC 两类来源展示。原 `supplementalGroups` 及其完整集合替换语义保持不变，`oidcSupplementalGroups` 仅提供有效来源的去重组摘要，不包含外部身份或声明。配置引用另由 `oidcMappingReferenceCount` 表达，包含停用来源，避免将有效成员数误作可删除依据。现有组锁和 CAS 后拒绝仍被配置引用的空组删除，以业务码 `300207` 供页面解释并刷新目录，最终 SQL 条件和 FK 继续保护并发写入。
+
+## v0.96.0 绑定尝试数据决策
+
+Task 2 使用独立的 `oidc_identity_link_attempt` 临时表保存本人、准确 Session 摘要、提供商完整版本和浏览器关联。SQLC 创建查询从同一次数据库时钟生成创建时间和五分钟到期时间，消费查询按 state 与浏览器摘要单条删除，并返回数据库时间供后续 callback 判断过期。已经匹配并消费的过期尝试不会恢复。
+
+清理查询每批最多 500 条，按到期时间和 state 摘要排序，并跳过已锁定行。`00053 Down` 只删除临时表及其索引，保留既有外部身份和审计。本人目录和审计使用独立 SQLC 查询，账号资格及准确 Session 锁检查继续复用现有 auth 查询。Task 3 已将数据库可用性与 OIDC 运行配置组合，并实现完整业务及 HTTP 闭环。Task 4 已实现本人面板及切片验证，两者独立复审均通过。整版门禁与交付按验收第 10 节分别判断。
+
+Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HTTP 仅接受回环。测试 IdP 在同一进程增加 HTTPS authorization endpoint，共享原一次性 code 与签名材料。Discovery／Token／JWKS 保持 HTTP 开发入口和同一个 Issuer。TLS 端口为 OIDC HTTP 端口加 1000，完整四 worker 区间与应用区间做冲突和上界检查。Compose 仅发布 loopback，映射挂在共享网络的 app 服务。公开测试证书及重建命令见 [测试说明](../../web/e2e/certs/README.md)，自签信任限定在实际导航到本地授权端点的隔离上下文，具体为 v0.7、v0.31 和 v0.96 的规格上下文，以及 v0.9 显式创建的 visitorContext。v0.9 的管理员 page 和 restoredContext 保持默认证书校验。初版只覆盖 v0.7 与 v0.96，遗漏两份旧规格的 3 个场景，独立审查 M1 经真实 RED 后完成定向修复，准确证据见验收第 9.1 节。生产 Dockerfile、构建模式、公开配置和后端 TLS 校验没有改变。
+
+以下记录 Task 5 早期阶段的历史流程，当前镜像构建规则以本文「前端检查资源边界」为准。该阶段标准 Compose 首轮在 Windows 宿主四份只读文件挂载创建阶段达到原 600 秒启动上限，浏览器尚未开始。测试 IdP 因此改用专用 `web/e2e/Dockerfile.oidc`，以最小 context COPY 原四份公开测试资产。首个 webServer 先构建一次本轮共享 fixture 镜像，四个隔离 Compose project 随后使用同一镜像启动各自的 IdP 容器。应用已预构建时不重新编译应用，默认路径仍构建各自应用。启动 helper 保持原清理、错误传播及原有超时，生产 Dockerfile 和业务断言保持原规则。
+
+绑定 start 的有界 JSON 正文上限使用 32 KiB，容纳 4096 UTF-8 字节原始密码最坏六倍转义与对象包装，解码后的 4096 字节上限及严格 Unicode／JSON 检查保持。前端取消只使该次操作的导航和普通反馈失效。面板仍挂载且处于 active 状态时，同一 userId 与登录 epoch 的迟到 401 仍调用既有身份恢复。面板卸载或不再 active 后，该响应不调用身份恢复。换账号或同账号新登录 epoch 的旧响应继续隔离。
+
+管理员重置密码继续使用原管理接口和权限。`ResetPassword` 在同一个审计事务的同一 `Queries` 上，只有目标密码更新成功且影响行数大于 0 后才调用既有 `RevokePasswordUserSessions`。数据库先持有目标账号行锁，再撤销该用户全部 Session，不请求绑定 attempt 或 Provider 锁。Start 和 Callback 在取得同一账号锁后通过新语句重查准确 Session，因此重置先提交会同时阻断密码证明至尝试创建、外部交互至最终提交两个窗口。撤销失败时密码及审计一并回滚，无目标、builtin 和无关用户的原语义保持。目标所有设备须重新登录，管理员自重置亦然，已先提交的绑定不会删除。此修正不增加 schema、SQLC 查询、证明返回字段或 API 业务码。

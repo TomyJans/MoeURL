@@ -6,11 +6,17 @@ if (!/^[1-4]$/.test(workerCount)) throw new Error('MOEURL_E2E_WORKERS must be be
 
 const appPort = process.env.MOEURL_E2E_PORT ?? '8080'
 const oidcPort = Number(parseE2EOIDCPort(process.env.MOEURL_E2E_OIDC_PORT))
-if (!/^\d+$/.test(appPort) || Number(appPort) < 1 || Math.max(Number(appPort), oidcPort) + Number(workerCount) > 65_536) {
+if (!/^\d+$/.test(appPort) || Number(appPort) < 1 || Math.max(Number(appPort), oidcPort + 1000) + Number(workerCount) > 65_536) {
   throw new Error('E2E application and OIDC ports must stay between 1 and 65535')
 }
-if (Math.abs(Number(appPort) - oidcPort) < Number(workerCount)) {
+if (Math.abs(Number(appPort) - oidcPort) < Number(workerCount) || Math.abs(Number(appPort) - oidcPort - 1000) < Number(workerCount)) {
   throw new Error('E2E application and OIDC port ranges overlap')
+}
+
+for (const firstPort of [oidcPort, oidcPort + 1000]) {
+  if (firstPort <= 8080 && firstPort + Number(workerCount) > 8080) {
+    throw new Error('E2E OIDC listeners must not overlap the internal application listener on port 8080')
+  }
 }
 
 export const e2eEnvironments = Array.from({ length: Number(workerCount) }, (_, index) => {

@@ -1,0 +1,6 @@
+*
+!oidc-provider.mjs
+!oidc-client-auth.mjs
+!certs/
+!certs/oidc-test-key.pem
+!certs/oidc-test-cert.pem

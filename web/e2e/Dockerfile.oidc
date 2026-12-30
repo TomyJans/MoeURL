@@ -1,0 +1,5 @@
+FROM node:26-alpine
+WORKDIR /test
+COPY oidc-provider.mjs oidc-client-auth.mjs ./
+COPY certs/oidc-test-key.pem certs/oidc-test-cert.pem ./certs/
+CMD ["node", "/test/oidc-provider.mjs"]

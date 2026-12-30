@@ -483,8 +483,9 @@ func (s *ProviderService) providerFromRow(row sqlc.OidcProvider) (Provider, erro
 		ID: id.String(), Key: row.Key, DisplayName: row.DisplayName, IssuerURL: row.IssuerUrl,
 		ClientID: row.ClientID, ClientSecretConfigured: len(row.ClientSecretCiphertext) > 0,
 		AllowedEmailDomains: domains, GroupMapping: groupMapping, Enabled: row.Enabled,
-		CallbackURL: s.publicBaseURL + "/api/v1/auth/oidc/" + row.Key + "/callback",
-		UpdatedAt:   row.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
+		CallbackURL:     s.publicBaseURL + "/api/v1/auth/oidc/" + row.Key + "/callback",
+		LinkCallbackURL: s.publicBaseURL + identityLinkCallbackPath(row.Key),
+		UpdatedAt:       row.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
 	}, nil
 }
 
