@@ -2,26 +2,27 @@
 
 ## 范围与状态
 
-本记录对应独立维护分支 `maintenance/glob-minimatch-security-20261230`。依赖修复提交基于 `de61b74531261d328ef2b3c68f60ddb655330d26`，随后通过普通 merge 同步 `master` 提交 `577b451e10529cd23d725affd83b866da6a764ae`。依赖修复部分更新 `web/pnpm-workspace.yaml` 中的定向 override，并通过 pnpm 生成 `web/pnpm-lock.yaml`。为处理交付期间的 CI 与审查意见，本 PR 另修改 E2E 诊断 helper、回归脚本、身份绑定 E2E 同步方式、后端日志测试及对应 CI、package scripts 和技术文档。这些维护改动未修改产品 API、权限、数据库或运行时产品行为；master 同步带入的功能单独记录。同步后的本地验证不替代目标 PR CI、合并后 master CI 或发布证据。
+本记录对应独立维护分支 `maintenance/glob-minimatch-security-20261230`。依赖修复提交基于 `de61b74531261d328ef2b3c68f60ddb655330d26`，随后通过普通 merge 同步 `master` 提交 `577b451e10529cd23d725affd83b866da6a764ae`。依赖修复部分更新 `web/pnpm-workspace.yaml` 中的定向 override，并通过 pnpm 生成 `web/pnpm-lock.yaml`。为处理交付期间的 CI 与审查意见，本 PR 另修改 E2E 诊断 helper、回归脚本、身份绑定 E2E 同步方式、后端日志测试、应用清理生命周期测试及对应 CI、package scripts 和技术文档。这些维护改动未修改产品 API、权限、数据库或运行时产品行为；master 同步带入的功能单独记录。同步后的本地验证不替代目标 PR CI、合并后 master CI 或发布证据。
 
-锁文件原始依赖图中，`glob@14.0.3`、`minimatch@11.0.2` 和 `minimatch@11.0.12` 命中 OSV 公告。目标图中仅保留 `glob@14.0.6` 与 `minimatch@11.0.25`。定向 override 覆盖六条直接父路径：
+锁文件原始依赖图中，`glob@14.0.3`、`minimatch@11.0.2` 和 `minimatch@11.0.12` 命中 OSV 公告。当前目标图中仅保留 `glob@14.0.8` 与 `minimatch@11.0.25`。定向 override 覆盖六条直接父路径：
 
-- `js-beautify@2.0.3` → `glob@14.0.6`。
-- `@eslint/config-array@0.23.7`、`@typescript-eslint/typescript-estree`、`editorconfig@3.0.2`、`eslint@10.17.0` 与 `glob@14.0.6` → `minimatch@11.0.25`。
+- `js-beautify@2.0.3` → `glob@14.0.8`。
+- `@eslint/config-array@0.23.7`、`@typescript-eslint/typescript-estree`、`editorconfig@3.0.2`、`eslint@10.17.0` 与 `glob@14.0.8` → `minimatch@11.0.25`。
 
 此次修复依据的公告及修复版本边界如下。
 
-| OSV 公告 | 受影响的锁文件版本 | 修复版本下界 |
+| 公告 | 受影响的锁文件版本 | 修复版本下界 |
 | --- | --- | --- |
 | GHSA-c6wh-w8c3-cv3g | `glob@14.0.3` | `14.0.6` |
 | GHSA-qxr8-q827-836c | `glob@14.0.3` | `14.0.6` |
+| GHSA-hp5p-9wvv-f553 | `glob@14.0.6` | `14.0.8` |
 | GHSA-c859-jr93-m5j4 | `minimatch@11.0.2` | `11.0.8` |
 | GHSA-cf2h-pxjq-68xw | `minimatch@11.0.2` | `11.0.7` |
 | GHSA-p9q2-3w37-w9wr | `minimatch@11.0.2`、`11.0.12` | `11.0.25` |
 
-`glob@14.0.6`、`minimatch@11.0.25` 均达到表中对应公告修复版本下界。该依赖树来自前端依赖锁文件，包含开发工具依赖；本次检查没有证明这些包在生产运行路径中可达。
+`glob@14.0.8`、`minimatch@11.0.25` 均达到表中对应公告修复版本下界。上游 GHSA-hp5p-9wvv-f553 公告明确受影响范围为 `>=14.0.6 <14.0.8`，修复版本为 `14.0.8`。glob 默认 bundle 内嵌的 minimatch 不能由外部 minimatch override 修补，因此同步升级 glob 本身。官方公告地址为 <https://github.com/isaacs/node-glob/security/advisories/GHSA-hp5p-9wvv-f553>，原始 HTML 已保存。该依赖树来自前端依赖锁文件，包含开发工具依赖；本次检查没有证明这些包在生产运行路径中可达。
 
-## 生成与依赖解析
+## 首轮生成与依赖解析
 
 验证环境为 Windows，Node `26.3.0`、pnpm `11.5.0`。为固定执行入口，使用 `C:/Users/TomyJan/AppData/Local/nvm/v26.3.0/node.exe` 与 `C:/Users/TomyJan/AppData/Local/node/corepack/v1/pnpm/11.5.0/bin/pnpm.cjs`。
 
@@ -29,15 +30,15 @@
 
 依赖解析检查在 `.tmp/dependency-security-20261230/verify-dependencies.py` 中完成。脚本比较基线锁文件与当前锁文件，要求 importer 和 settings 不变，限定变化包和依赖字段，并确认全树只有 `glob@14.0.6`、`minimatch@11.0.25`。该检查识别上述六条父路径并确认目标版本。
 
-## 公告扫描
+## 首轮公告扫描
 
-OSV 批量查询记录时间为 `2026-12-30T05:30:45Z`，覆盖当前锁文件的 408 个 npm 包版本及 `go.mod` 的 66 个 Go 模块版本，共 474 项。保存的响应包含 474 条结果且没有查询错误，命中数为 0。重新从当前依赖输入构造查询集合后，与保存的 474 项输入完全相同；当前输入文件哈希与记录的哈希一致。`glob@14.0.6` 和 `minimatch@11.0.25` 各自的 OSV 结果为空对象。
+OSV 批量查询记录时间为 `2026-12-30T05:30:45Z`，覆盖首轮 `glob@14.0.6` 锁文件的 408 个 npm 包版本及 `go.mod` 的 66 个 Go 模块版本，共 474 项。保存的响应包含 474 条结果且没有查询错误，命中数为 0。该轮重新构造的查询集合与保存的 474 项输入完全相同，输入文件哈希与该轮记录一致。`glob@14.0.6` 和 `minimatch@11.0.25` 各自的 OSV 结果为空对象。这是该时刻扫描器响应的记录，未覆盖后来由官方公告确认的 GHSA-hp5p-9wvv-f553 修复边界，不能作为该公告已修复的证明。
 
 在 `web/` 中执行 `pnpm audit --audit-level=low --registry=https://registry.npmjs.org`，退出码 `0`，输出 `No known vulnerabilities found`。`pnpm why glob minimatch --depth 10` 退出码 `0`。
 
 GitHub Dependabot canonical alert 详情未能读取，连接器拒绝了请求 URL，未取得告警 ID、状态或更新时间。因此本记录不主张 GitHub 上的五条告警已关闭，也不把 OSV 扫描结果等同于 GitHub 告警状态。
 
-## 本地验证结果
+## 首轮本地验证结果
 
 所有以下命令均从 `web/` 执行，使用上述 Node 与 pnpm 版本。
 
@@ -105,3 +106,20 @@ master `5688aa6c` 的 push CI run `52730265204` 中 E2E 为 579 passed、1 faile
 针对 `f41919ce23f6a9065223826f62eb8a5b72a7de69` 的 CodeRabbit 意见，运行时探针在成功与原异常两条路径内保留真实事件数组引用，清理后独立派发全部 6 类捕获事件，并检查原数组未增长及诊断键已删除。临时删除 helper 的监听器移除调用时，探针退出 `1`，捕获数组由 6 条增至 12 条；恢复 helper 后探针退出 `0`，诊断 helper 无净变更。两个技术文档明确诊断文件尽力生成及原 500 毫秒预算内的安装、读取、写入与附件注册限制。域名排序回归增加独立于 helper 选择器的 `data-testid` 前后数量断言，防止空匹配假通过。
 
 本轮 Node 26.3.0 下运行 `node --test scripts/e2e-menu-action-diagnostics.runtime.mjs` 及两处测试文件定向 ESLint，均退出 `0`。同前应用／OIDC 镜像、`MOEURL_E2E_PORT=18080`、`MOEURL_E2E_OIDC_PORT=29000`、`MOEURL_E2E_WORKERS=4` 与单次 `--workers=4` 配置下，完整 v0.27 spec 含 setup 共 6/6 通过，耗时 2.5 分钟，实际使用一个顺序测试 worker。四套本轮 Compose 容器已清理。独立只读增量复审通过。原始日志位于本记录证据目录下的 `listener-removal-red.log`、`listener-removal-green.log` 与 `review-domain-green.log`，浏览器输出为 `review-domain-results/`。准确候选 CI 与合并后的 master CI 仍单独核验。
+
+
+### glob 14.0.8 与应用清理测试修正
+
+准确候选 `77d7e516b9a837f91f8e755826ac8c0386e84000` 的 CI run `52741467012` 中，Test job `163235476243` 在 `TestAppNewStartsAndWaitsForAllCleanupTasks` 创建应用时报告数据库连接验证失败。日志中迁移已完成，错误正文经过既有脱敏封装，未直接报告 `DeadlineExceeded`。代码检查确认原 5 秒上下文在数据库夹具及迁移准备之前建立，夹具内部迁移没有接收该上下文，准备阶段可能耗尽生命周期窗口。
+
+修正仅将 `testdb.ProjectMigratedDatabaseURL(t.Context(), t)` 移到原 5 秒上下文建立之前。生产 `New`、数据库夹具实现、超时值以及启动、取消和等待全部清理任务的断言均不变。数据库夹具准备成功后，以已取消上下文进入 `New` 的确定性等效探针退出 `1`，得到同样的脱敏连接失败；该探针表示窗口已经耗尽，不声称精确重现 CI 的耗时时序。恢复并应用修正后，Go `1.26.12` 下定向测试 `-count=20` 通过，耗时 12.162 秒，完整 `go test ./internal/app -count=1` 通过，耗时 114.278 秒。证据为 `test-77d7e516-ci-excerpt.log`、`cleanup-expired-context-red.log`、`cleanup-lifecycle-green.log` 与 `app-full-green.log`。
+
+针对 glob 的 P2 审查意见，将 workspace 两处 glob 引用更新到 `14.0.8`，继续使用 pnpm `11.5.0` 执行 `pnpm install --lockfile-only --registry=https://registry.npmjs.org` 和 `pnpm install --frozen-lockfile --registry=https://registry.npmjs.org`，均退出 `0`。本轮相对 `77d7e516` 的锁文件变化只涉及 glob 版本、integrity 和父 snapshot 引用，importer 和 settings 未变，minimatch 保持 `11.0.25`。`python -X utf8 .tmp/dependency-security-20261230/verify-glob-14.0.8.py` 验证该范围与六条父路径，退出 `0`。
+
+OSV 在 `2026-12-30T11:54:13.353181+00:00` 查询 408 个 npm 版本及 66 个 Go 模块版本，共 474 项，响应没有查询错误，命中为 0。Node `26.3.0` 下执行 `pnpm audit --audit-level=low --registry=https://registry.npmjs.org`、`pnpm lint`、`pnpm typecheck`、`pnpm build` 均退出 `0`，lint 保留 7 条既有 warning。扫描结果与上游公告边界分别核对，未据此主张 GitHub Dependabot 告警已关闭。本轮未重新运行完整前端单元或覆盖率套件，首轮结果保留为历史证据，准确新候选的 CI 另核。
+
+本轮证据位于同一目录的 `glob-14.0.8-lockfile.log`、`glob-14.0.8-install.log`、`glob-14.0.8-verify.log`、`glob-14.0.8-audit.log`、`glob-14.0.8-lint.log`、`glob-14.0.8-typecheck.log`、`glob-14.0.8-build.log` 与 `glob-14.0.8/`。完成后两个根的临时容量盘点保存为 `glob-14.0.8-post-budget.json`，活动文件 398,401,882 bytes，所盘点两个根合计 9,943,145,265 bytes，Docker 可回收构建缓存含保守余量 6,147,777,216 bytes。此盘点不足以判断全部受控根总预算。本轮复用既有依赖与 Go 缓存，前端构建覆盖既有输出，没有新增 Compose 镜像构建。续接记录仅保留验证前预留 180 MiB 通过的概述，未保留可定位的原始快照，因此不据此计算本轮大型验证的实际增量；完成后盘点不能替代验证前证据。
+
+随后按 `C:/Users/TomyJan/.codex/worktrees/moeurl-v098-selected-tag-merge/MoeURL/.tmp/v0.98.0-tag-merge/task4-temp-budget-v1.json` 的原 8 根清单重新只读盘点，报告为 `glob-14.0.8-eight-roots-budget.json`。8 根合计 13,327,427,475 bytes，较旧报告的 13,326,678,372 bytes 增加 749,103 bytes，均超过 12 GiB 总预算。该差额是两次全根快照之差，不单独归因于本任务。新报告预留 16 MiB 后总量为 13,344,204,691 bytes，活动与 Docker 项通过，总量项未通过。未在此结果后启动新的大型本地验证或下载 E2E artifact，后续容量恢复另留准确记录。
+
+旧候选 `77d7e516` 的同一 run 最终 9 项 job 成功、Test 与 E2E 失败。E2E 为 580 passed、1 failed，v0.68.0 en 390px 在配置对话框等待 Target URL 超时，artifact 为 `18238394044`。该现象尚待诊断，本轮 glob 与 Go 夹具修正没有据此声称已解决该 E2E。
