@@ -20,6 +20,7 @@ const composeProjectNames = e2eEnvironments.map((_, index) =>
 const browserChannel = process.env.MOEURL_E2E_BROWSER_CHANNEL?.trim() || detectFallbackBrowserChannel()
 const skipDockerCompose = shouldSkipDockerCompose()
 const buildSource = loadBuildSource(resolve(process.cwd(), '..'))
+const configuredOIDCImage = process.env.MOEURL_E2E_OIDC_IMAGE?.trim()
 const browserUse = {
   ...devices['Desktop Chrome'],
   channel: browserChannel,
@@ -95,8 +96,8 @@ const servers = e2eEnvironments.map(({ baseURL, port, oidcPort }, index) => {
         cwd: '..',
         env: {
           MOEURL_E2E_COMPOSE_PROJECT: composeProjectNames[index]!,
-          MOEURL_E2E_OIDC_IMAGE: `${projectRoot}-oidc-test`,
-          MOEURL_E2E_BUILD_OIDC: index === 0 ? '1' : '0',
+          MOEURL_E2E_OIDC_IMAGE: configuredOIDCImage || `${composeProjectNames[index]}-oidc-test`,
+          MOEURL_E2E_BUILD_OIDC: configuredOIDCImage ? '0' : '1',
           MOEURL_ENV: 'development',
           MOEURL_ANALYTICS_COUNTRY_HEADER: 'X-MoeURL-E2E-Country',
           MOEURL_HTTP_PORT: port,

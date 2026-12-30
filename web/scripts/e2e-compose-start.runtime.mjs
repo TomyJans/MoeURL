@@ -5,13 +5,13 @@ import test from 'node:test'
 import { startE2ECompose } from './e2e-compose-start.mjs'
 
 /** Captures real startup calls while keeping the regression independent from Docker availability. */
-function captureStarts(appImage) {
+function captureStarts(appImage, oidcImage) {
   const calls = []
   for (let index = 0; index < 4; index += 1) {
     const env = {
       MOEURL_E2E_COMPOSE_PROJECT: `moeurl-e2e-copy-run-w${index}`,
-      MOEURL_E2E_OIDC_IMAGE: 'moeurl-e2e-copy-run-oidc-test',
-      MOEURL_E2E_BUILD_OIDC: index === 0 ? '1' : '0',
+      MOEURL_E2E_OIDC_IMAGE: oidcImage || `moeurl-e2e-copy-run-w${index}-oidc-test`,
+      MOEURL_E2E_BUILD_OIDC: oidcImage ? '0' : '1',
       ...(appImage ? { MOEURL_E2E_APP_IMAGE: appImage } : {}),
     }
     startE2ECompose(env, (command, args, options) => calls.push({ command, args, options }))
@@ -19,20 +19,25 @@ function captureStarts(appImage) {
   return calls
 }
 
-test('prebuilt application runs build one fixture before four isolated services', () => {
-  const calls = captureStarts('moeurl-e2e:ci')
-  assert.equal(calls.filter(({ args }) => args.at(-2) === 'build' && args.at(-1) === 'oidc-test').length, 1)
+test('prebuilt application and provider images start all services without builds', () => {
+  const calls = captureStarts('moeurl-e2e:ci', 'moeurl-e2e-oidc:ci')
+  assert.equal(calls.filter(({ args }) => args.at(-2) === 'build' && args.at(-1) === 'oidc-test').length, 0)
   assert.equal(calls.filter(({ args }) => args.at(-2) === 'build' && args.at(-1) === 'app').length, 0)
-  assert.deepEqual(calls.slice(0, 3).map(({ args }) => args.slice(-2)), [['down', '-v'], ['build', 'oidc-test'], ['up', '--no-build']])
+  assert.deepEqual(calls.slice(0, 2).map(({ args }) => args.slice(-2)), [['down', '-v'], ['up', '--no-build']])
   assert.deepEqual(calls.filter(({ args }) => args.at(-2) === 'up').map(({ args }) => args[2]), [0, 1, 2, 3].map(index => `moeurl-e2e-copy-run-w${index}`))
-  assert.ok(calls.every(({ command, options }) => command === 'docker' && options.env.MOEURL_E2E_OIDC_IMAGE === 'moeurl-e2e-copy-run-oidc-test'))
+  assert.ok(calls.every(({ command, options }) => command === 'docker' && options.env.MOEURL_E2E_OIDC_IMAGE === 'moeurl-e2e-oidc:ci'))
 })
 
-test('default application runs retain each application build and one shared fixture build', () => {
+test('each local service completes its unique provider and application builds before up', () => {
   const calls = captureStarts()
-  assert.equal(calls.filter(({ args }) => args.at(-2) === 'build' && args.at(-1) === 'oidc-test').length, 1)
+  assert.equal(calls.filter(({ args }) => args.at(-2) === 'build' && args.at(-1) === 'oidc-test').length, 4)
   assert.equal(calls.filter(({ args }) => args.at(-2) === 'build' && args.at(-1) === 'app').length, 4)
   assert.equal(calls.filter(({ args }) => args.at(-2) === 'down').length, 4)
+  for (let index = 0; index < 4; index += 1) {
+    const ownCalls = calls.filter(({ args }) => args[2] === `moeurl-e2e-copy-run-w${index}`)
+    assert.deepEqual(ownCalls.map(({ args }) => args.slice(-2)), [['down', '-v'], ['build', 'oidc-test'], ['build', 'app'], ['up', '--no-build']])
+    assert.ok(ownCalls.every(({ options }) => options.env.MOEURL_E2E_OIDC_IMAGE === `moeurl-e2e-copy-run-w${index}-oidc-test`))
+  }
 })
 
 test('fixture build failure propagates before starting a service', () => {

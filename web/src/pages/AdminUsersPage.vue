@@ -359,12 +359,12 @@ async function singleWrite(id: string, write: () => Promise<unknown>, revokesOwn
   singlePending.value = id
   try {
     await write()
-    if (!alive || revision !== pageRevision || !identity.isCurrent(scope) || !canChangeGroup.value) return
-    if (revokesOwnSession && id === scope.userId) {
+    if (revokesOwnSession && id === scope.userId && identity.isCurrent(scope)) {
       void revokeAccountIdentity(queryClient, true)
-      void router.replace('/login?redirect=/admin/user')
+      if (alive) void router.replace('/login?redirect=/admin/user')
       return
     }
+    if (!alive || revision !== pageRevision || !identity.isCurrent(scope) || !canChangeGroup.value) return
     toast.success(t('feedback.saved'))
     await batch.reload()
   } catch {

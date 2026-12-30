@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import process from 'node:process'
 
-/** Prepares the first shared fixture image before starting one isolated Compose service. */
+/** Completes local image builds before starting one isolated Compose service. */
 export function startE2ECompose(env = process.env, run = execFileSync) {
   const project = env.MOEURL_E2E_COMPOSE_PROJECT
   if (!project || !/^moeurl-e2e-[a-z0-9][a-z0-9_-]*$/.test(project)) {

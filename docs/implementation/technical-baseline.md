@@ -6,6 +6,8 @@
 
 ## 前端检查与仓库迁移维护
 
+四 worker E2E 仍为一次 `pnpm test:e2e --workers=4`，各 worker 使用独立 Compose project、端口及数据库。CI 显式预构建并传入应用和 OIDC 镜像 tag，全部 worker 的 `MOEURL_E2E_BUILD_OIDC` 为 `0`。默认本地入口未设置 `MOEURL_E2E_OIDC_IMAGE` 时，每个 worker 使用 `${composeProjectName}-oidc-test`，在自身同步构建成功后再执行 `up --no-build`，不依赖另一个 worker 的启动顺序。
+
 前端仍使用 `web/package.json` 声明的 Node.js 26.x 和 pnpm。Vitest 最多并行 4 个 worker，限制共享运行机同时创建的 jsdom 实例及真实二维码编码任务；`pnpm test` 和 `pnpm test:coverage` 共用该配置，覆盖率阈值仍为四项 100%，不额外放宽超时。
 
 当前源码仓库为 `https://github.com/TomyJans/MoeURL`，构建版本链接和 `llms.txt` 均指向该入口；当前及历史文档的仓库链接统一使用新 owner，保留原 PR、commit 和 run 标识、本机归档路径及既有 Go module 路径。仓库链接回归检查扫描受控文本，防止旧仓库 URL 回流；发现文件测试校验默认正式 Origin 下的三个已提交文件与生成器一致，提交前运行 `pnpm generate:discovery`。

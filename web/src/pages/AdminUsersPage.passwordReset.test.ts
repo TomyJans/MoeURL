@@ -73,3 +73,37 @@ it('keeps the current identity when a self-reset fails', async () => {
   expect(view!.client.getQueryData(['auth', 'me'])).toEqual({ user: batchManager })
   expect(navigation.replace).not.toHaveBeenCalled()
 })
+
+// A completed self-reset revokes application identity even after its originating page is gone.
+it('retires the current identity after an unmounted page receives self-reset success without navigating', async () => {
+  const pending = await startReset()
+  view!.unmount()
+  pending.complete(membershipResponse({ reset: true }))
+  await waitFor(() => expect(view!.client.getQueryData(['auth', 'me'])).toMatchObject({ user: { id: '', group: 'guest', permissions: [] } }))
+  expect(view!.state.requests.filter(path => path.startsWith('/api/v1/admin/user/list?'))).toHaveLength(1)
+  expect(navigation.replace).not.toHaveBeenCalled()
+})
+
+for (const sameAccount of [false, true]) {
+  it('preserves a replacement identity after unmounted self-reset success when ' + (sameAccount ? 'the same account starts a new epoch' : 'another account signs in'), async () => {
+    const pending = await startReset()
+    view!.unmount()
+    const next = sameAccount ? { ...batchManager } : { ...batchManager, id: batchAlice.id, username: 'replacement-admin' }
+    view!.client.setQueryData(['auth', 'me'], { user: { id: '', username: 'guest', group: 'guest', permissions: [] } })
+    view!.client.setQueryData(['auth', 'me'], { user: next })
+    pending.complete(membershipResponse({ reset: true }))
+    await pending.response
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(view!.client.getQueryData(['auth', 'me'])).toEqual({ user: next })
+    expect(navigation.replace).not.toHaveBeenCalled()
+  })
+}
+
+it('retires a successful self-reset identity even when administrator permission changed during the request', async () => {
+  const pending = await startReset()
+  view!.client.setQueryData(['auth', 'me'], { user: { ...batchManager, permissions: [] } })
+  pending.complete(membershipResponse({ reset: true }))
+  await waitFor(() => expect(view!.client.getQueryData(['auth', 'me'])).toMatchObject({ user: { id: '', group: 'guest', permissions: [] } }))
+  expect(navigation.replace).toHaveBeenCalledWith('/login?redirect=/admin/user')
+  expect(view!.state.requests.filter(path => path.startsWith('/api/v1/admin/user/list?'))).toHaveLength(1)
+})
