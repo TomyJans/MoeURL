@@ -107,6 +107,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		deps.ShortLinkBatchNoteReplace = shortLinkService
 		deps.ShortLinkBatchNoteAppend = shortLinkService
 		deps.ShortLinkNoteSearch = shortLinkService
+		deps.ShortLinkSelection = shortLinkService
 		deps.ShortLink = shortLinkService
 		deps.TargetPolicyCheck = shortLinkService
 		deps.TargetPolicyBatchCheck = shortLinkService

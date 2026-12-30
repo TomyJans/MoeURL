@@ -2,7 +2,11 @@
 
 菜单动作失败时，`web/e2e/support/menu-action-diagnostics.ts` 将最多 64 条语义事件写入测试 `outputPath` 下的 JSON 文件，并按路径附加到 Playwright。诊断共用 500 毫秒预算，不替换原始异常或扩大业务动作超时。`pnpm test:e2e-diagnostics` 在真实 Playwright 文本 reporter 下验证原始失败、JSON 落盘、成功路径无文件和监听器清理，CI 随既有 E2E 运行时检查执行。
 
-## v0.96.0 设计中的增量契约
+## v0.97.0 当前筛选选择增量契约
+
+新增 `POST /api/v1/short-link/selection` 与 `POST /api/v1/admin/short-link/selection`。请求体严格使用 `status`、`q`、`tag`、`noteStatus`、`noteQuery`，响应含 `items`，最多 100 项；超限返回业务码 `200123`，HTTP 状态为 200。每项包含 `id`、`updatedAt`、`url`、`title`、`tags`，管理员项增加 `owner.id`、`owner.username` 和 `owner.nickname`。服务端查询限时 5 秒并设置 `Cache-Control: no-store`。新增 SQLC 查询及生成物，没有 schema migration、权限或依赖变化。准确阶段见[v0.97.0 验收](v0.97.0-acceptance.md)。
+
+## 前版设计（v0.96.0 身份绑定）
 
 [身份绑定规格](../specs/2026-12-29-v0.96.0-account-identity-linking-spec.md)规划本人目录 GET、证明当前密码的 POST start 与独立浏览器 callback，使用准确 Session 摘要、Provider 完整版本和一次性浏览器关联。新增 migration 00053 仅保存临时尝试，复用现有身份双唯一和审计枚举。当前 Task 1–3 已实现密码证明、临时尝试数据层及所列 HTTP 端点，后端本地证据见验收第 8 节。Task 4 已接入严格本人目录／start API、独立个人设置面板、中英和管理员双 callback 展示，前端及切片真实浏览器本地证据见验收第 9 节，Task 1–4 独立复审、Task 5 首次整分支审查及既有修复的定向补充复核已通过。完整本地门禁与后续补充验证保留各自输入归属，当前修复候选的准确 CI、后续审查闭环及正常合并交付继续单独核验。Vitest 与 E2E 实际 4 workers，每轮完整 E2E 使用一次 suite 调用，失败后按证据定位与复验，禁止四任务拼接。准确阶段见[验收](v0.96.0-acceptance.md)。
 

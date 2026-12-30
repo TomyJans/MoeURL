@@ -55,6 +55,7 @@ type Dependencies struct {
 	ShortLinkBatchNoteReplace         shortlink.BatchNoteReplacePort
 	ShortLinkBatchNoteAppend          shortlink.BatchNoteAppendPort
 	ShortLinkNoteSearch               shortlink.NoteSearchPort
+	ShortLinkSelection                shortlink.SelectionPort
 	ShortLinkBatch                    shortlink.BatchPort
 	ShortLinkTransfer                 shortlink.TransferPort
 	ShortLinkBatchTransfer            shortlink.BatchTransferPort
@@ -312,6 +313,11 @@ func NewRouter(deps ...Dependencies) nethttp.Handler {
 				businessAPI.Post("/admin/short-link/note/search", handler.AdminList)
 				businessAPI.Post("/short-link/note/search/export", handler.Export)
 				businessAPI.Post("/admin/short-link/note/search/export", handler.AdminExport)
+			}
+			if dependency.ShortLinkSelection != nil {
+				handler := shortlink.NewSelectionHandler(dependency.ShortLinkSelection, logger)
+				businessAPI.Post("/short-link/selection", handler.Own)
+				businessAPI.Post("/admin/short-link/selection", handler.Admin)
 			}
 			if dependency.ShortLinkBatchNoteClear != nil {
 				handler := shortlink.NewBatchNoteClearHandler(dependency.ShortLinkBatchNoteClear, logger)

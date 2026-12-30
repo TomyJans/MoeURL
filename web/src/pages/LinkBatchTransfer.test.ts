@@ -43,6 +43,17 @@ async function confirm() {
 }
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); vi.unstubAllGlobals(); vi.clearAllMocks() })
 describe('administrative batch ownership confirmation', () => {
+  it.each([undefined, { id: '', username: 'owner', nickname: '' }, { id: 'owner', username: '', nickname: '' }, { id: 'owner', username: 'owner', nickname: undefined }])('rejects incomplete owner snapshots without opening transfer (%j)', async owner => {
+    const view = mount()
+    await screen.findByTestId('console-link-list')
+    await fireEvent.click(screen.getAllByRole('checkbox')[0]!)
+    const key = view.client.getQueryCache().findAll({ queryKey: ['admin-short-link'] })[0]!.queryKey
+    view.client.setQueryData(key, { items: links.map(link => ({ ...link, owner })), meta: { total: 2 } })
+    await nextTick()
+    await fireEvent.click(screen.getByTestId('batch-transfer'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('transfers selected rows retained from different pages', async () => {
     const first = { ...links[0]!, id: '00000000-0000-0000-0000-000000000032', slug: 'first-page', owner: { id: 'old-1', username: 'first-owner', nickname: '' } }
     const second = { ...links[1]!, id: '00000000-0000-0000-0000-000000000033', slug: 'second-page', owner: { id: 'old-2', username: 'second-owner', nickname: '' } }

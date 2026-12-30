@@ -75,6 +75,14 @@ describe('current-page clipboard lifecycle', () => {
     expect(view.readClipboard()).toBe('https://sho.rt/two\nhttps://sho.rt/one')
     expect(view.readClipboard()).not.toContain('private.')
   })
+  it('uses the frozen selection snapshot even when every selected ID is on the current page', async () => {
+    const view = mount({ selection: ['2', '1'], selectionItems: [
+      { id: '1', url: 'https://frozen.test/one', targetUrl: 'https://private.one' },
+      { id: '2', url: 'https://frozen.test/two', targetUrl: 'https://private.two' },
+    ] })
+    await view.state.copy()
+    expect(view.readClipboard()).toBe('https://frozen.test/one\nhttps://frozen.test/two')
+  })
   it.each([0, 101])('rejects the entire out-of-range page of %i rows', async count => {
     const view = mount({ count })
     expect((screen.getByRole('button', { name: 'Copy links on this page' }) as HTMLButtonElement).disabled).toBe(true)

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { me, type UserResponse } from '@/entities/auth/api'
 import { batchShortLinks, type BatchAction } from '@/entities/short-link/batch'
+import { resolveShortLinkSelection, type ShortLinkSelectionInput, type ShortLinkSelectionItem } from '@/entities/short-link/api'
 import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 
 /** Shares the existing account epoch and confirmed permission view with private list reads. */
@@ -42,7 +43,9 @@ interface BatchOptions<T extends { id: string } = { id: string }> {
   pageKey: Ref<string>
   ready: Ref<boolean>
   blocked: Ref<boolean>
+  queryAvailable?: Ref<boolean>
   filters: Ref<unknown>
+  successfulReadRevision?: Ref<number>
 }
 
 /** Keeps selection local to one visible list and pins every write to its initiating context. */
@@ -51,7 +54,7 @@ export function useShortLinkBatch<T extends { id: string } = { id: string }>(opt
   const client = useQueryClient()
   const { access } = options
   const selected = ref<string[]>([])
-  const snapshots = shallowRef(new Map<string, T>())
+  const snapshots = shallowRef(new Map<string, T | ShortLinkSelectionItem>())
   const pageItems = options.items ?? computed(() => options.ids.value.map(id => ({ id }) as T))
   const selectedItems = computed(() => selected.value.flatMap(id => {
     const item = snapshots.value.get(id)
@@ -59,19 +62,38 @@ export function useShortLinkBatch<T extends { id: string } = { id: string }>(opt
   }))
   const deleteIds = ref<string[] | null>(null)
   const pending = ref(false)
-  const unavailable = computed(() => pending.value || options.blocked.value || !access.canSelect.value)
+  const selectionPending = ref(false)
+  const unavailable = computed(() => pending.value || selectionPending.value || options.blocked.value || !access.canSelect.value)
   const allSelected = computed(() => options.ids.value.length > 0 && options.ids.value.every(id => selected.value.includes(id)))
   const indeterminate = computed(() => options.ids.value.some(id => selected.value.includes(id)) && !allSelected.value)
   let revision = 0
   let alive = true
   let pageAwaitingRead = !options.ready.value
   let lastVisibleIds = options.ready.value ? [...new Set(options.ids.value)] : []
+  let lastSuccessfulReadRevision = options.successfulReadRevision?.value ?? 0
+  const importedSnapshotIds = new Set<string>()
+  let selectionController: AbortController | null = null
+  /** Retires only the resolver, preserving the existing cross-page manual selection. */
+  function retireSelection() {
+    selectionController?.abort()
+    selectionController = null
+    selectionPending.value = false
+  }
   /** Drops context-bound targets without releasing a request that is still outstanding. */
-  function clear() { revision++; selected.value = []; deleteIds.value = null }
+  function clear() {
+    revision++
+    retireSelection()
+    selected.value = []
+    deleteIds.value = null
+  }
   watch([options.filters, access.identity.scope, access.canSelect, access.permissionScope], clear, { flush: 'sync' })
   watch(options.pageKey, () => {
+    retireSelection()
     pageAwaitingRead = true
     lastVisibleIds = []
+  }, { flush: 'sync' })
+  watch([options.ready, options.blocked, options.queryAvailable ?? ref(true)], ([ready, blocked, available]) => {
+    if (!ready || blocked || !available) retireSelection()
   }, { flush: 'sync' })
   watch([options.ready, options.ids], ([ready, ids]) => {
     if (!ready) return
@@ -87,10 +109,18 @@ export function useShortLinkBatch<T extends { id: string } = { id: string }>(opt
     lastVisibleIds = visibleIds
   }, { flush: 'sync' })
   /** Retains only authorized selection snapshots from pages already read in this filter scope. */
-  watch([options.ready, pageItems, selected], ([ready, items, ids]) => {
+  watch([options.ready, pageItems, selected, options.successfulReadRevision ?? ref(0)], ([ready, items, ids, readRevision]) => {
     const selectedIds = new Set(ids)
     const next = new Map([...snapshots.value].filter(([id]) => selectedIds.has(id)))
-    if (ready) for (const item of items) if (selectedIds.has(item.id)) next.set(item.id, item)
+    for (const id of importedSnapshotIds) if (!selectedIds.has(id)) importedSnapshotIds.delete(id)
+    const freshRead = ready && readRevision !== lastSuccessfulReadRevision
+    if (ready) for (const item of items) {
+      if (selectedIds.has(item.id) && (!importedSnapshotIds.has(item.id) || freshRead)) {
+        next.set(item.id, item)
+        importedSnapshotIds.delete(item.id)
+      }
+    }
+    if (freshRead) lastSuccessfulReadRevision = readRevision
     if (next.size !== snapshots.value.size || [...next].some(([id, item]) => snapshots.value.get(id) !== item)) snapshots.value = next
   }, { flush: 'sync' })
   onBeforeUnmount(() => { alive = false; clear() })
@@ -116,6 +146,46 @@ export function useShortLinkBatch<T extends { id: string } = { id: string }>(opt
       return
     }
     selected.value = combined
+  }
+  /** Atomically replaces the selection and its authoritative row snapshots. */
+  function replaceSelection(items: readonly (T | ShortLinkSelectionItem)[]) {
+    if (unavailable.value || items.length > 100) return false
+    const ids = items.map(item => item.id)
+    if (ids.some(id => !id) || new Set(ids).size !== ids.length) return false
+    const next = new Map(items.map(item => [item.id, item]))
+    snapshots.value = next
+    importedSnapshotIds.clear()
+    for (const id of ids) importedSnapshotIds.add(id)
+    selected.value = ids
+    return true
+  }
+  /** Resolves and atomically installs a server-bounded selection for the captured filters. */
+  async function selectFiltered(input: ShortLinkSelectionInput) {
+    const scope = access.identity.scope.value
+    if (unavailable.value || deleteIds.value !== null || !options.ready.value || options.queryAvailable?.value === false || !scope.userId || !access.allows('read')) return
+    selectionController?.abort()
+    const controller = new AbortController()
+    selectionController = controller
+    const requestRevision = revision
+    const isCurrent = () => alive && selectionController === controller && revision === requestRevision
+      && access.identity.isCurrent(scope) && access.allows('read') && options.ready.value && !options.blocked.value && options.queryAvailable?.value !== false
+    selectionPending.value = true
+    try {
+      const items = await resolveShortLinkSelection(input, options.context, scope.userId, controller.signal)
+      await nextTick()
+      if (!isCurrent()) return
+      // The generic replacement guard treats an active resolver as unavailable.
+      selectionPending.value = false
+      replaceSelection(items)
+    } catch {
+      await nextTick()
+      if (isCurrent()) toast.error(t('batch.selectionFailed'))
+    } finally {
+      if (selectionController === controller) {
+        selectionController = null
+        selectionPending.value = false
+      }
+    }
   }
   /** Captures the delete target once, independently of subsequent checkbox changes. */
   function openDelete() {
@@ -150,5 +220,5 @@ export function useShortLinkBatch<T extends { id: string } = { id: string }>(opt
       if (isCurrent()) toast.error(t('batch.failed'))
     } finally { pending.value = false }
   }
-  return { selected, selectedItems, deleteIds, pending, unavailable, allSelected, indeterminate, toggle, toggleAll, openDelete, closeDelete, confirmDelete, submit, clear }
+  return { selected, selectedItems, deleteIds, pending, selectionPending, unavailable, allSelected, indeterminate, toggle, toggleAll, replaceSelection, selectFiltered, openDelete, closeDelete, confirmDelete, submit, clear }
 }

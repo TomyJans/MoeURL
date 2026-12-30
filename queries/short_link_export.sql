@@ -89,3 +89,28 @@ left join lateral (
     where not read_budget.limit_exceeded and not read_budget.selection_unavailable
 ) as links on true
 order by links.created_at desc, links.id desc;
+
+-- name: SelectShortLinksForFilter :many
+select short_link.id, short_link.updated_at, domain.host as domain_host, short_link.slug,
+    short_link.target_url, short_link.title, short_link.tags, short_link.owner_id as owner_id,
+    owner.username as owner_username, owner.nickname as owner_nickname
+from short_link
+join domain on domain.id = short_link.domain_id
+join app_user as owner on owner.id = short_link.owner_id
+where short_link.deleted_at is null
+    and (sqlc.arg('is_admin')::boolean or short_link.owner_id = sqlc.arg('actor_id')::uuid)
+    and (sqlc.arg('status')::text = '' or short_link.status = sqlc.arg('status')::text)
+    and (sqlc.arg('tag')::text = '' or short_link.tags @> array[sqlc.arg('tag')::text])
+    and (sqlc.arg('note_status')::text = ''
+        or (sqlc.arg('note_status')::text = 'present' and short_link.note <> '')
+        or (sqlc.arg('note_status')::text = 'absent' and short_link.note = ''))
+    and (sqlc.arg('note_query')::text = '' or strpos(lower(short_link.note), lower(sqlc.arg('note_query')::text)) > 0)
+    and (sqlc.arg('query')::text = ''
+        or short_link.slug ilike '%' || sqlc.arg('query')::text || '%'
+        or short_link.target_url ilike '%' || sqlc.arg('query')::text || '%'
+        or (sqlc.arg('is_admin')::boolean and owner.username ilike '%' || sqlc.arg('query')::text || '%')
+        or short_link.title ilike '%' || sqlc.arg('query')::text || '%'
+        or exists (select 1 from unnest(short_link.tags) as tag_value where tag_value ilike '%' || sqlc.arg('query')::text || '%')
+        or (sqlc.arg('is_admin')::boolean and owner.nickname ilike '%' || sqlc.arg('query')::text || '%'))
+order by short_link.created_at desc, short_link.id desc
+limit 101;
