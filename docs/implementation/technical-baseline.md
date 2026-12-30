@@ -1,5 +1,17 @@
 # 技术基线
 
+## v0.99.0 CSV 映射预设合同
+
+当前仅正式设计，未实现。规划 GET /api/v1/user/csv-mapping-preference 与 POST /api/v1/user/csv-mapping-preference/update，请求使用单值 X-MoeURL-Expected-User-ID，POST 严格 config/expectedUpdatedAt，正文上限 8192 字节。统一 envelope 的 data 为 {preference:{config,updatedAt}}，所有响应 no-store。配置只含 schemaVersion=1、columnCount 1–8 和八个固定索引，target 必填、范围内且唯一，拒未知／重复／缺键及非 JSON 整数字面量。
+
+规划 migration 00054_user_csv_mapping_preference.sql 和独立 typed 表，沿完整精度 CAS、清除保留版本行、当前同值 no-op、陈旧同值冲突。GET 先本人 FOR SHARE，POST 先本人 FOR UPDATE，再完整 UUID 排序组 resolver，最后预设行。事务 5 秒，变化与固定 user/update 审计同事务，SQLC 由仓库入口生成并核零漂移。Down 丢失预设数据。
+
+TanStack Query 保存本人服务器快照，QueryClient 与规范账号 ID 归属协调器保留 inFlight/unknown，身份缓存清理及卸载不解除阻塞。当前同账号传输结束后的显式真实新 GET 才可恢复预设快照。控件 expiration/visitLimit/countdown 经现有 applyMapping 对应 expiresAt/maxVisits/intermediateDelaySeconds，原 parser 和创建 UUID/payload 重试保持。新增真实 PostgreSQL 竞争、跨实例写入互斥、生命周期／身份 ABA、File 到创建 API、双 Context／标签及中英桌面／390 px 测试，均尚未执行。完整范围见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。
+
+v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。
+
+以下 v0.98 技术段落保留合并前记录。
+
 ## v0.98.0 标签合并契约
 
 新增 `POST /api/v1/short-link/batch-tag-merge` 与管理对应端点，请求严格 `{items,fromTags,toTag}`，items 1–100、fromTags 2–10，标签最多 32 scalar，body 64 KiB，成功响应沿用含 `code`、`message`、`data` 和 `meta` 的统一 envelope，`data` 只含 `changedCount`／`unchangedCount` 且总和等于选择数。5 秒 WithAuditTx，全部 no-store，复用原错误码与字段名审计，不修改 SQL 语义时不生成 SQLC。来源每行 LF／CRLF 解析，单个标签先拒 raw 控制与损坏 Unicode 再 Go trim。正式合同和后端切片已独立复审并签名提交，前端实现及定向验证经 23/23 冻结复审通过并签名提交，浏览器源文件静态检查通过。准确历史候选 `c99ae626331c632fe08ac9c89f08c1bbf42e4460` 的 [CI 52745810882](https://github.com/TomyJans/MoeURL/actions/runs/52745810882) 已完成 11/11，实际 4 workers E2E 584/584。导航稳定性修复和维护 PR #515 已通过各自冻结复审并正常合入，文档补记前的集成候选 `1040f151cf88a3650eb53b4a815efa32614c257a` 的 [CI 52752886887](https://github.com/TomyJans/MoeURL/actions/runs/52752886887) 在本次记录时正在运行。该集成候选的运行不能替代之后文档提交形成的最终 head。最终 head 的完整 CI、审查、正常集成及准确 master CI 须分别核验并由 PR #517 及集成回执留证，尚未部署发布。准确状态见 [v0.98 验收](v0.98.0-acceptance.md)。

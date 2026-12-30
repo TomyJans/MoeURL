@@ -1,6 +1,18 @@
 # MoeURL 产品总览
 
-## 当前实施（2026-12-30，v0.98.0）
+## 当前设计（2026-12-30，v0.99.0）
+
+[单份 CSV 列映射预设](scope-v0.99.0.md)进入正式合同阶段。每账号一份无名称位置预设，只保存八字段列索引和源列数。保存、载入和清除均为显式操作，载入只替换控件。后端规划独立 typed 表与 CAS，前端规划账号共享写入协调器，原手动映射和创建协议保持。五份文档待独立冻结审查，当前没有本版实现、产品验证、CI 或合并结果。实现阶段等待 v0.98 准确 master CI 通过。
+
+[规格](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)、[计划](../implementation/v0.99.0-plan.md)、[任务](../implementation/v0.99.0-tasks.md)和[验收](../implementation/v0.99.0-acceptance.md)分别记录合同、执行和证据。
+
+## v0.98.0 正常合并与当前门禁
+
+v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。
+
+以下 v0.98 段落保留合并前记录。
+
+## v0.98.0 合并前实施记录（2026-12-30）
 
 [当前选择内多来源标签合并](scope-v0.98.0.md)正式合同与后端切片已独立复审并签名提交。前端已接入本人和全站列表，新增 193 项定向测试、旧标签／批量／分页／复制回归 730 项及类型检查、改动 lint 通过，四个新增生产文件 coverage 四项均为 100%。前端冻结复审 23/23 通过，已签名提交 `3e45152f`。新增 4 个浏览器场景已通过显式 TypeScript、lint 和 discovery。准确历史候选 `c99ae626331c632fe08ac9c89f08c1bbf42e4460` 的 [CI 52745810882](https://github.com/TomyJans/MoeURL/actions/runs/52745810882) 已完成 11/11，实际 4 workers E2E 584/584。导航稳定性修复和维护 PR #515 已通过各自冻结复审并正常合入，文档补记前的集成候选 `1040f151cf88a3650eb53b4a815efa32614c257a` 的 [CI 52752886887](https://github.com/TomyJans/MoeURL/actions/runs/52752886887) 在本次记录时正在运行。该集成候选的运行不能替代之后文档提交形成的最终 head。最终 head 的完整 CI、审查、正常集成及准确 master CI 须分别核验并由 PR #517 及集成回执留证，尚未部署发布。每次固定选择 1–100 条，以 2–10 个来源合并到一个目标，允许目标属于来源并保留已有目标位置。基线 master `5688aa6c` 的 CI 为 10/11 jobs 成功、既有 v0.27 E2E 失败，维护修复归属 PR #515；该历史失败保留。未部署发布。
 
