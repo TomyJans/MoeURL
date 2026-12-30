@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
+import { withMenuActionDiagnostics } from './support/menu-action-diagnostics'
+import { waitForMenuActionReady } from './support/menu-action-ready'
 
 const labels = {
   en: { target: 'Enter link', create: 'Create short link', qr: 'QR code', title: 'Short-link QR code', colors: ['Black and white', 'Iris blue', 'Forest green'], levels: ['M (standard)', 'Q (higher)', 'H (highest)'], size: 'Export size: 320 px', border: 'Border: Standard', png: 'Download PNG', svg: 'Download SVG', close: 'Close', more: 'More actions' },
@@ -31,15 +33,19 @@ for (const language of ['zh-CN', 'en'] as const) {
       let actualScrolls = 0
       for (const [entry, path] of [['home', ''], ['own', '/link'], ['admin', '/admin/link']] as const) {
         await page.setViewportSize({ width: 375, height: 667 })
-        if (path) {
-          await page.goto(path)
-          const row = page.getByTestId('console-link-row').filter({ hasText: payload.data.shortLink.slug })
-          await row.getByRole('button', { name: text.more, exact: true }).click()
-          await page.getByRole('menuitem', { name: text.qr, exact: true }).click()
-        } else {
-          await page.getByRole('button', { name: text.qr, exact: true }).click()
-        }
-        await expect(dialog.getByRole('link', { name: text.svg, exact: true })).toBeVisible()
+        if (path) await page.goto(path)
+        await withMenuActionDiagnostics(page, info, `qr-keyboard-${language}-${entry}-menu-action`, async () => {
+          if (path) {
+            const row = page.getByTestId('console-link-row').filter({ hasText: payload.data.shortLink.slug })
+            await row.getByRole('button', { name: text.more, exact: true }).click()
+            const item = page.getByRole('menuitem', { name: text.qr, exact: true })
+            await waitForMenuActionReady(item)
+            await item.click()
+          } else {
+            await page.getByRole('button', { name: text.qr, exact: true }).click()
+          }
+          await expect(dialog.getByRole('link', { name: text.svg, exact: true })).toBeVisible()
+        })
         await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true)
         const controls = [
           ...text.colors.map(name => dialog.getByRole('button', { name, exact: true })),
