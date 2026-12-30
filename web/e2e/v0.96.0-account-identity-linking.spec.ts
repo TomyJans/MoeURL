@@ -219,7 +219,9 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
       await adminPage.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
       await login(page, account)
       await post(otherDevice.request, '/api/v1/auth/login', { username: account.username, password })
-      await begin(page, provider.key); await confirm(page)
+      await begin(page, provider.key)
+      // The authorization navigation is held until the administrator revokes the session.
+      await confirm(page, password, { noWaitAfter: true })
       await ready
       await login(adminPage, { username: e2eAdminUsername }, e2eAdminPassword)
       await adminPage.goto('/admin/user')
@@ -363,9 +365,9 @@ async function begin(page: Page, key: string) {
   await expect(page.getByRole('dialog')).toBeVisible()
 }
 /** Submits the original password through the visible form. */
-async function confirm(page: Page, rawPassword = password) {
+async function confirm(page: Page, rawPassword = password, options: { noWaitAfter?: boolean } = {}) {
   await page.getByRole('dialog').getByLabel(/^(当前密码|Current password)$/, { exact: true }).fill(rawPassword)
-  await page.getByRole('dialog').getByRole('button', { name: /^(验证并继续|Verify and continue)$/, exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^(验证并继续|Verify and continue)$/, exact: true }).click(options)
 }
 /** Reads the authoritative account through the active browser session. */
 async function current(page: Page) { return (await get<{ user: Account }>(page.request, '/api/v1/auth/me')).user }
