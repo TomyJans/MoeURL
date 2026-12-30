@@ -11,6 +11,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createUserCSVMappingPreferenceAudit = `-- name: CreateUserCSVMappingPreferenceAudit :exec
+insert into audit_log (actor_id, resource_type, resource_id, action, changed_fields)
+values ($1, 'user', $2, 'update', array['csv_mapping_preference'])
+`
+
+type CreateUserCSVMappingPreferenceAuditParams struct {
+	ActorID    pgtype.UUID `json:"actor_id"`
+	ResourceID string      `json:"resource_id"`
+}
+
+func (q *Queries) CreateUserCSVMappingPreferenceAudit(ctx context.Context, arg CreateUserCSVMappingPreferenceAuditParams) error {
+	_, err := q.db.Exec(ctx, createUserCSVMappingPreferenceAudit, arg.ActorID, arg.ResourceID)
+	return err
+}
+
 const createUserGroupMembershipAudit = `-- name: CreateUserGroupMembershipAudit :exec
 insert into audit_log (actor_id, resource_type, resource_id, action, changed_fields)
 values ($1, 'user', $2, 'update', array['group_memberships'])

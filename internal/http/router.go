@@ -92,6 +92,7 @@ type Dependencies struct {
 	UserTimeZonePreference            user.TimeZonePreferencePort
 	UserRedirectPreference            user.RedirectPreferencePort
 	UserListPreference                user.ListPreferencePort
+	UserCSVMappingPreference          user.CSVMappingPreferencePort
 	UserGroup                         usergroup.Port
 	CustomUserGroup                   usergroup.CustomPort
 	UserGroupDomainDefault            usergroup.DomainDefaultPort
@@ -491,6 +492,11 @@ func NewRouter(deps ...Dependencies) nethttp.Handler {
 				preferenceHandler := user.NewListPreferenceHandler(dependency.UserListPreference, logger)
 				businessAPI.Get("/user/list-preference", preferenceHandler.Get)
 				businessAPI.Post("/user/list-preference/update", preferenceHandler.Update)
+			}
+			if dependency.UserCSVMappingPreference != nil {
+				preferenceHandler := user.NewCSVMappingPreferenceHandler(dependency.UserCSVMappingPreference, logger)
+				businessAPI.Get("/user/csv-mapping-preference", preferenceHandler.Get)
+				businessAPI.Post("/user/csv-mapping-preference/update", preferenceHandler.Update)
 			}
 			if dependency.UserGroup != nil {
 				userGroupHandler := usergroup.NewHandler(dependency.UserGroup, logger)

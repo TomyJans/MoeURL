@@ -2,7 +2,7 @@
 
 ## 状态与来源
 
-本版处于正式设计阶段，基于 2026-12-30 的准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，采用已通过临时设计预审的单份位置预设合同 v2。v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并，其准确候选 `23c29df1` 的完整 CI 为 11/11、E2E 为 586/586。本文建立时，合并提交自身的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。本版只推进正式合同与文档审查，实现阶段等待该 master CI 通过。源码入口与 migration 已重新核对，当前最大编号为 00053，本版预留 00054。正式独立冻结审查、实现、产品测试和交付均未完成，未发布部署。
+本版基于 2026-12-30 的准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`。正式合同已独立冻结审查并以 `3b82ba73` 本地提交，GPG 超时后按授权单次不签名，全局签名配置保持。Task 2 已实现后端切片并进入验证与独立实施复审，前端和整版交付尚未完成。v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并，其准确候选 `23c29df1` 的完整 CI 为 11/11、E2E 为 586/586。本文建立时，合并提交自身的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。后续该运行的既有 OIDC E2E 故障由独立维护处理，用户已授权取消其作为本版后端切片的串行前置条件。migration 已创建为 `00054_user_csv_mapping_preference.sql`。本版目标 CI、正常合并和正式发布部署均未完成。
 
 本版选择每账号一份无名称位置预设，解决同一账号反复导入相同列布局时重复选列的问题。这是 Agent 根据当前八字段手动映射、有限表头匹配和 roadmap 所作的最小切片选择。
 
