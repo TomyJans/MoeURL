@@ -61,6 +61,7 @@ type Dependencies struct {
 	ShortLinkBatchTransfer            shortlink.BatchTransferPort
 	ShortLinkBatchTags                shortlink.BatchTagsPort
 	ShortLinkBatchTagRename           shortlink.BatchTagRenamePort
+	ShortLinkBatchTagMerge            shortlink.BatchTagMergePort
 	ShortLinkBatchCreate              shortlink.BatchCreatePort
 	ShortLinkBatchCreateTitles        shortlink.BatchCreateWithTitlesPort
 	ShortLinkBatchCreateMetadata      shortlink.BatchCreateWithMetadataPort
@@ -382,6 +383,11 @@ func NewRouter(deps ...Dependencies) nethttp.Handler {
 				handler := shortlink.NewBatchTagRenameHandler(dependency.ShortLinkBatchTagRename, logger)
 				businessAPI.Post("/short-link/batch-tag-rename", handler.RenameOwn)
 				businessAPI.Post("/admin/short-link/batch-tag-rename", handler.RenameAdmin)
+			}
+			if dependency.ShortLinkBatchTagMerge != nil {
+				handler := shortlink.NewBatchTagMergeHandler(dependency.ShortLinkBatchTagMerge, logger)
+				businessAPI.Post("/short-link/batch-tag-merge", handler.MergeOwn)
+				businessAPI.Post("/admin/short-link/batch-tag-merge", handler.MergeAdmin)
 			}
 			if dependency.ShortLinkBatchCreate != nil {
 				handler := shortlink.NewBulkCreateHandler(dependency.ShortLinkBatchCreate, logger)

@@ -123,6 +123,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		deps.ShortLinkBatchTransfer = shortLinkService
 		deps.ShortLinkBatchTags = shortLinkService
 		deps.ShortLinkBatchTagRename = shortLinkService
+		deps.ShortLinkBatchTagMerge = shortLinkService
 		deps.ShortLinkBatchCreate = shortLinkService
 		deps.ShortLinkBatchCreateTitles = shortLinkService
 		deps.ShortLinkBatchCreateMetadata = shortLinkService

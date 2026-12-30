@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { createServer } from 'node:http'
 import {
   attachScreenshot,
   e2eAdminPassword,
@@ -259,20 +260,73 @@ test('v0.4.0 confirmation-page access flow', async ({ page }, testInfo) => {
   })
 })
 
-/** Verifies the real final redirect and cancels target loading before an external response is needed. */
+test('final redirect waits for the destination navigation before clearing the page', async ({ page }) => {
+  let target = ''
+  let committed = false
+  page.on('framenavigated', frame => {
+    if (frame === page.mainFrame() && frame.url() === target) committed = true
+  })
+  const server = createServer((request, response) => {
+    const path = request.url
+    if (path === '/go/held/continue') {
+      response.writeHead(302, { location: target })
+      response.end()
+    } else if (path === '/held-destination') {
+      // Keep the destination pending unless the helper supplies its local response.
+      return
+    } else {
+      response.setHeader('content-type', 'text/html')
+      response.end(`<button onclick="location.assign('/go/held/continue')">Continue</button>`)
+    }
+  })
+  try {
+    await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve) })
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing navigation fixture address')
+    const origin = `http://127.0.0.1:${address.port}`
+    target = `${origin}/held-destination`
+    await page.goto(`${origin}/start`)
+    await expectFinalRedirect(page, 'held', target, 'Continue')
+    expect(committed).toBe(true)
+    await expect(page).toHaveURL('about:blank')
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => { server.close(error => error ? reject(error) : resolve()) })
+  }
+})
+
+/** Verifies the real redirect, fulfills its destination locally and waits for navigation to settle. */
 async function expectFinalRedirect(page: Page, slug: string, target: string, button: string) {
-  const responsePromise = page.waitForResponse((response) => (
-    new URL(response.url()).pathname === `/go/${slug}/continue`
-    && response.request().method() === 'GET'
-  ))
-  await Promise.all([
-    page.waitForRequest(target),
-    page.getByRole('button', { name: button, exact: true }).click({ noWaitAfter: true }),
-  ])
-  const response = await responsePromise
-  expect(response.status()).toBe(302)
-  expect(response.headers().location).toBe(target)
-  await page.goto('about:blank')
+  // Chromium redirects bypass Playwright URL routing after the first request.
+  const session = await page.context().newCDPSession(page)
+  const targetHandled = new Promise<void>((resolve, reject) => {
+    session.once('Fetch.requestPaused', (event: { requestId: string }) => {
+      void session.send('Fetch.fulfillRequest', {
+        requestId: event.requestId, responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'text/html' }],
+        body: Buffer.from('<!doctype html><title>MoeURL E2E destination</title>').toString('base64'),
+      }).then(() => resolve(), reject)
+    })
+  })
+  await session.send('Fetch.enable', { patterns: [{ urlPattern: target, resourceType: 'Document', requestStage: 'Request' }] })
+  try {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => (
+        new URL(response.url()).pathname === `/go/${slug}/continue`
+        && response.request().method() === 'GET'
+      )),
+      page.waitForRequest(target),
+      targetHandled,
+      page.waitForURL(target, { waitUntil: 'load' }),
+      page.getByRole('button', { name: button, exact: true }).click({ noWaitAfter: true }),
+    ])
+    expect(response.status()).toBe(302)
+    expect(response.headers().location).toBe(target)
+    await page.goto('about:blank')
+  } finally {
+    await session.send('Fetch.disable')
+    await session.detach()
+  }
 }
 
 /** Fails the first continue request and counts actual attempts independently of routing. */
