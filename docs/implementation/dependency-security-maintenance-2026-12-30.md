@@ -61,7 +61,7 @@ GitHub Dependabot canonical alert 详情未能读取，连接器拒绝了请求 
 
 普通 merge 将 `master` 的 `577b451e10529cd23d725affd83b866da6a764ae` 引入维护分支，无冲突。该同步包含 master 上的 v0.96.0 账号身份关联功能，与本 PR 的依赖改动分开审查。全量 `pnpm test`、复跑 coverage 和 `pnpm build` 均在此同步状态上运行。
 
-同步前已有的 `git diff --check` 对两份受跟踪依赖文件的差异检查通过；同步后的 merge diff 检查将在提交前执行。
+原始依赖提交前的 `git diff --check` 对当时两份受跟踪依赖文件通过。2026-12-30 在维护工作树执行 `git diff --check 5688aa6c2f5f52b022042524028d30c9d3088b10..ae79a3df29b956665621c8c8df1dfc3e9e4e46a8`，检查同步后相对 master 的全部已提交差异，退出码为 `0`。随后执行 `git diff --check` 检查当前未暂存差异，退出码为 `0`。后一命令输出三份既有生成文件的 LF／CRLF 转换提示，未报告空白错误。该结果不替代 CI。
 
 ### 原始依赖提交前工作树记录
 
