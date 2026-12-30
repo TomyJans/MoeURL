@@ -19,7 +19,7 @@
         <v-text-field :model-value="tagFilter" :label="t('filter.tag')" :disabled="privateConfirmationOpen" :error-messages="tagInvalid ? t('linkMetadata.tagFilterInvalid') : ''" density="compact" variant="outlined" @update:model-value="selectTag" />
         <v-text-field :model-value="noteQuery" :label="t('filter.noteQuery')" :error-messages="noteQueryInvalid ? t('linkMetadata.noteQueryInvalid') : ''" :disabled="noteFilterBlocked || note.target.value !== null" density="compact" variant="outlined" @update:model-value="selectNoteQuery" />
       </div>
-      <ShortLinkBatchToolbar :state="batch" :access="access" @tags="beginBatchTags" @clear-notes="beginNoteClear" @replace-notes="beginNoteReplace" @append-notes="beginNoteAppend" @rename-tag="beginTagRename">
+      <ShortLinkBatchToolbar :state="batch" :access="access" @select-filtered="selectFiltered" @tags="beginBatchTags" @clear-notes="beginNoteClear" @replace-notes="beginNoteReplace" @append-notes="beginNoteAppend" @rename-tag="beginTagRename">
         <template #copy>
           <ShortLinkPageCopyButton :state="selectedCopy" mode="selected" />
           <ShortLinkPageCopyButton :state="selectedMarkdownCopy" mode="selected-markdown" />
@@ -219,12 +219,18 @@ const deleteMutation = useMutation({
 const updatingId = useMutationTargetId(statusMutation, (variables) => variables?.id)
 const deletingId = useMutationTargetId(deleteMutation, (variables) => (typeof variables === 'string' ? variables : undefined))
 const batch = useShortLinkBatch({
+  successfulReadRevision: query.dataUpdatedAt,
+  queryAvailable: computed(() => {
+    void listStateRevision.value
+    const state = queryClient.getQueryState(listQueryKey.value)
+    return state?.status === 'success' && state.fetchStatus === 'idle' && !state.isInvalidated
+  }),
   context: 'own', access, ids: computed(() => links.value.map(link => link.id)), items: links,
   pageKey: computed(() => `${page.value}:${pageSize.value}`), ready: computed(() => query.isSuccess.value && !query.isFetching.value),
   filters: computed(() => [statusFilter.value, searchKeyword.value, tagFilter.value, noteStatusFilter.value, noteQuery.value]),
   blocked: computed(() => privateConfirmationOpen.value || bulkCreateOpen.value || qrLink.value !== null || note.target.value !== null || !query.isSuccess.value || query.isFetching.value || batchTagsRefreshRequired.value || batchTagTargets.value !== null || exportPending.value || filtersPending.value || keywordInvalid.value || tagInvalid.value || noteQueryInvalid.value || statusMutation.isPending.value || deleteMutation.isPending.value || settingsMutation.isPending.value || settingsLink.value !== null),
 })
-const rowWriteBlocked = computed(() => privateConfirmationOpen.value || noteQueryInvalid.value || noteQueryPending.value || note.target.value !== null || batch.pending.value || batch.deleteIds.value !== null || batchTagTargets.value !== null)
+const rowWriteBlocked = computed(() => privateConfirmationOpen.value || noteQueryInvalid.value || noteQueryPending.value || note.target.value !== null || batch.pending.value || batch.selectionPending.value || batch.deleteIds.value !== null || batchTagTargets.value !== null)
 /** Mirrors dispatch locks in the menu while retaining a live-cache check at activation. */
 const rowActionsDisabled = computed(() => {
   void listStateRevision.value
@@ -357,12 +363,12 @@ function beginNoteReplace() {
 }
 /** Uses live parent state even when a creation click was queued before its props rerendered. */
 function canBeginBulkCreate() {
-  return !privateConfirmationOpen.value && note.target.value === null && !batch.pending.value && batch.deleteIds.value === null
+  return !privateConfirmationOpen.value && note.target.value === null && !batch.pending.value && !batch.selectionPending.value && batch.deleteIds.value === null
     && batchTagTargets.value === null && !statusMutation.isPending.value && !deleteMutation.isPending.value
     && !settingsMutation.isPending.value && settingsLink.value === null && !exportPending.value && !qrLink.value && !bulkCreateOpen.value
 }
 /** Prevents a queued export from racing a newly opened private confirmation. */
-function canStartExport() { return !privateConfirmationOpen.value && !bulkCreateOpen.value }
+function canStartExport() { return !batch.selectionPending.value && !privateConfirmationOpen.value && !bulkCreateOpen.value }
 /** Prevents a queued whole-list click before the selected request's pending props render. */
 function canStartListExport() { return !selectedExportPending.value && canStartExport() }
 /** Accepts controlled filter edits only outside the fixed confirmation. */
@@ -381,6 +387,14 @@ function beginBatchTags() {
   const targets = batch.selectedItems.value
   if (targets.length !== batch.selected.value.length || targets.some(link => !batchTagVersionSchema.safeParse(link.updatedAt).success)) return
   batchTagTargets.value = targets.map(link => ({ id: link.id, updatedAt: link.updatedAt!, url: link.url, tags: [...link.tags] }))
+}
+
+/** Resolves the complete bounded match set for the currently applied filters. */
+function selectFiltered() {
+  void batch.selectFiltered({
+    status: statusFilter.value, q: debouncedKeyword.value, tag: debouncedTag.value,
+    noteStatus: noteStatusFilter.value, noteQuery: debouncedNoteQuery.value,
+  })
 }
 
 /** Resolves an authorized row from the live cache before dispatching a queued write. */
@@ -433,6 +447,7 @@ function remove(id: string) {
 
 /** Copies a public short-link URL when the Clipboard API is available. */
 function copyUrl(url: string) {
+  if (batch.selectionPending.value) return
   void navigator.clipboard?.writeText(url)
 }
 

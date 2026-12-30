@@ -49,6 +49,43 @@ async function confirm(operation = 'add', tags = ' 项目 A \nComma, stays whole
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 describe.each(['own', 'admin'] as const)('%s batch tag confirmation', context => {
+  it('rejects filter selection emitted in the same tick as opening delete confirmation', async () => {
+    let activate!: () => void
+    let deleteTargets!: () => string[] | null
+    const stub = { props: ['state'], emits: ['select-filtered'], setup(props: Record<string, unknown>, { emit }: SetupContext) {
+      const state = props.state as { openDelete: () => void; deleteIds: { value: string[] | null } }
+      activate = () => { state.openDelete(); emit('select-filtered') }
+      deleteTargets = () => state.deleteIds.value
+      return {}
+    }, template: '<div />' }
+    const view = mount(context, permissions, stub)
+    await select()
+    activate()
+    await nextTick()
+    expect(view.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/selection'))).toHaveLength(0)
+    expect(screen.getAllByRole('checkbox').every(box => (box as HTMLInputElement).checked)).toBe(true)
+    expect(deleteTargets()).toEqual(links.map(link => link.id))
+  })
+  it('locks copy, export and row writes while resolving the applied filter selection', async () => {
+    const view = mount(context)
+    await select()
+    const selecting = createDeferred<Response>()
+    const normalFetch = view.fetcher.getMockImplementation()!
+    view.fetcher.mockImplementation((url, init) => String(url).endsWith('/selection') ? selecting.promise : normalFetch(url, init))
+    await fireEvent.click(screen.getByTestId('batch-select-filtered'))
+    const writeText = vi.fn()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'links.actions.copy' })[0]!)
+    expect(writeText).not.toHaveBeenCalled()
+    for (const id of ['short-link-page-copy', 'short-link-selected-copy', 'short-link-selected-markdown-copy', 'short-link-list-export', 'batch-enable', 'batch-disable', 'batch-delete']) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true)
+    }
+    await fireEvent.click(screen.getAllByRole('button', { name: 'links.actions.more' })[0]!)
+    expect(screen.getByRole('menuitem', { name: 'links.actions.configure' }).getAttribute('aria-disabled')).toBe('true')
+    selecting.resolve(response({ items: [] }))
+    await waitFor(() => expect((screen.getAllByRole('checkbox')[0] as HTMLInputElement).checked).toBe(false))
+  })
+
   it('opens one fixed tag operation for selected rows from both pages', async () => {
     const first = { ...links[0]!, id: '00000000-0000-0000-0000-000000000030', slug: 'first-page', url: 'https://go.example/first-page' }
     const second = { ...links[1]!, id: '00000000-0000-0000-0000-000000000031', slug: 'second-page', url: 'https://go.example/second-page' }

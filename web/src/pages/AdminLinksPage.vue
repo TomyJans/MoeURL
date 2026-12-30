@@ -19,7 +19,7 @@
         <v-text-field :model-value="tagFilter" :label="t('filter.tag')" :disabled="privateConfirmationOpen" :error-messages="tagInvalid ? t('linkMetadata.tagFilterInvalid') : ''" density="compact" variant="outlined" @update:model-value="selectTag" />
         <v-text-field :model-value="noteQuery" :label="t('filter.noteQuery')" :error-messages="noteQueryInvalid ? t('linkMetadata.noteQueryInvalid') : ''" :disabled="noteFilterBlocked || note.target.value !== null" density="compact" variant="outlined" @update:model-value="selectNoteQuery" />
       </div>
-      <ShortLinkBatchToolbar :state="batch" :access="access" transfer @transfer="beginBatchTransfer" @tags="beginBatchTags" @clear-notes="beginNoteClear" @replace-notes="beginNoteReplace" @append-notes="beginNoteAppend" @rename-tag="beginTagRename">
+      <ShortLinkBatchToolbar :state="batch" :access="access" transfer @select-filtered="selectFiltered" @transfer="beginBatchTransfer" @tags="beginBatchTags" @clear-notes="beginNoteClear" @replace-notes="beginNoteReplace" @append-notes="beginNoteAppend" @rename-tag="beginTagRename">
         <template #copy>
           <ShortLinkPageCopyButton :state="selectedCopy" mode="selected" />
           <ShortLinkPageCopyButton :state="selectedMarkdownCopy" mode="selected-markdown" />
@@ -151,7 +151,7 @@ const privateConfirmationOpen = computed(() => noteClear.targets.value !== null 
 const batchTagTargets = ref<readonly BatchTagTarget[] | null>(null)
 const batchTagsRefreshRequired = ref(false)
 const transferTarget = ref<AdminShortLink | null>(null)
-const batchTransferTargets = ref<readonly AdminShortLink[] | null>(null)
+const batchTransferTargets = ref<readonly Pick<AdminShortLink, 'id' | 'updatedAt' | 'url' | 'owner'>[] | null>(null)
 const batchTransferRefreshRequired = ref(false)
 const listExportPending = ref(false), selectedExportPending = ref(false)
 const exportPending = computed(() => listExportPending.value || selectedExportPending.value)
@@ -228,12 +228,18 @@ const deleteMutation = useMutation({
 const updatingId = useMutationTargetId(statusMutation, (variables) => variables?.id)
 const deletingId = useMutationTargetId(deleteMutation, (variables) => (typeof variables === 'string' ? variables : undefined))
 const batch = useShortLinkBatch({
+  successfulReadRevision: query.dataUpdatedAt,
+  queryAvailable: computed(() => {
+    void listStateRevision.value
+    const state = queryClient.getQueryState(listQueryKey.value)
+    return state?.status === 'success' && state.fetchStatus === 'idle' && !state.isInvalidated
+  }),
   context: 'admin', access, ids: computed(() => links.value.map(link => link.id)), items: links,
   pageKey: computed(() => `${page.value}:${pageSize.value}`), ready: computed(() => query.isSuccess.value && !query.isFetching.value),
   filters: computed(() => [statusFilter.value, searchKeyword.value, tagFilter.value, noteStatusFilter.value, noteQuery.value]),
   blocked: computed(() => privateConfirmationOpen.value || qrLink.value !== null || note.target.value !== null || !query.isSuccess.value || query.isFetching.value || batchTagsRefreshRequired.value || batchTagTargets.value !== null || batchTransferRefreshRequired.value || exportPending.value || keywordInvalid.value || tagInvalid.value || noteQueryInvalid.value || filtersPending.value || statusMutation.isPending.value || deleteMutation.isPending.value || settingsMutation.isPending.value || settingsLink.value !== null || transferTarget.value !== null || batchTransferTargets.value !== null),
 })
-const rowWriteBlocked = computed(() => privateConfirmationOpen.value || noteQueryInvalid.value || noteQueryPending.value || note.target.value !== null || batch.pending.value || batchTagTargets.value !== null || transferTarget.value !== null || batchTransferTargets.value !== null || batch.deleteIds.value !== null)
+const rowWriteBlocked = computed(() => privateConfirmationOpen.value || noteQueryInvalid.value || noteQueryPending.value || note.target.value !== null || batch.pending.value || batch.selectionPending.value || batchTagTargets.value !== null || transferTarget.value !== null || batchTransferTargets.value !== null || batch.deleteIds.value !== null)
 /** Mirrors dispatch locks in the menu while retaining a live-cache check at activation. */
 const rowActionsDisabled = computed(() => {
   void listStateRevision.value
@@ -377,7 +383,7 @@ function beginNoteReplace() {
   noteReplace.open(targets.map(link => ({ id: link.id, expectedUpdatedAt: link.updatedAt })))
 }
 /** Prevents a queued export from racing a newly opened private confirmation. */
-function canStartExport() { return !privateConfirmationOpen.value }
+function canStartExport() { return !batch.selectionPending.value && !privateConfirmationOpen.value }
 /** Prevents a queued whole-list click before the selected request's pending props render. */
 function canStartListExport() { return !selectedExportPending.value && canStartExport() }
 /** Keeps filter changes outside the fixed confirmation, including queued component events. */
@@ -398,6 +404,14 @@ function beginBatchTags() {
   batchTagTargets.value = targets.map(link => ({ id: link.id, updatedAt: link.updatedAt, url: link.url, tags: [...link.tags] }))
 }
 
+/** Resolves the complete bounded match set for the currently applied filters. */
+function selectFiltered() {
+  void batch.selectFiltered({
+    status: statusFilter.value, q: debouncedKeyword.value, tag: debouncedTag.value,
+    noteStatus: noteStatusFilter.value, noteQuery: debouncedNoteQuery.value,
+  })
+}
+
 /** Opens one immutable administrative link snapshot without overlapping other writes. */
 function beginTransfer(link: ConsoleLinkListItem) {
   if (!canTransfer.value || rowWriteBlocked.value || statusMutation.isPending.value || deleteMutation.isPending.value || settingsMutation.isPending.value || settingsLink.value !== null || !access.allows('update')) return
@@ -408,7 +422,9 @@ function beginTransfer(link: ConsoleLinkListItem) {
 /** Captures only selected current-list records after checking the live list and grants. */
 function beginBatchTransfer() {
   if (!canTransfer.value || batch.unavailable.value || rowWriteBlocked.value || queryClient.isFetching({ queryKey: listQueryKey.value, exact: true }) || queryClient.getQueryState(listQueryKey.value)?.isInvalidated !== false || !access.allows('update') || !batch.selected.value.length) return
-  batchTransferTargets.value = batch.selectedItems.value.map(link => ({ ...link, owner: { ...link.owner } }))
+  const targets = batch.selectedItems.value
+  if (targets.length !== batch.selected.value.length || targets.some(link => !link.owner?.id || !link.owner.username || typeof link.owner.nickname !== 'string')) return
+  batchTransferTargets.value = targets.map(link => ({ id: link.id, updatedAt: link.updatedAt, url: link.url, owner: { ...link.owner! } }))
 }
 
 /** Resolves an authorized row from the live cache before dispatching a queued write. */
@@ -461,6 +477,7 @@ function remove(id: string) {
 
 /** Copies a public short-link URL when the Clipboard API is available. */
 function copyUrl(url: string) {
+  if (batch.selectionPending.value) return
   void navigator.clipboard?.writeText(url)
 }
 

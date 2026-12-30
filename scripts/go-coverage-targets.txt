@@ -213,3 +213,5 @@ github.com/TomyJan/MoeURL/internal/createquota/locks.go
 github.com/TomyJan/MoeURL/internal/createquota/handler.go
 github.com/TomyJan/MoeURL/internal/createquota/usage.go
 github.com/TomyJan/MoeURL/internal/createquota/usage_handler.go
+github.com/TomyJan/MoeURL/internal/shortlink/selection.go
+github.com/TomyJan/MoeURL/internal/shortlink/selection_handler.go

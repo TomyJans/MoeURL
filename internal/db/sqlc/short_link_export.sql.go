@@ -191,3 +191,91 @@ func (q *Queries) ExportShortLinkList(ctx context.Context, arg ExportShortLinkLi
 	}
 	return items, nil
 }
+
+const selectShortLinksForFilter = `-- name: SelectShortLinksForFilter :many
+select short_link.id, short_link.updated_at, domain.host as domain_host, short_link.slug,
+    short_link.target_url, short_link.title, short_link.tags, short_link.owner_id as owner_id,
+    owner.username as owner_username, owner.nickname as owner_nickname
+from short_link
+join domain on domain.id = short_link.domain_id
+join app_user as owner on owner.id = short_link.owner_id
+where short_link.deleted_at is null
+    and ($1::boolean or short_link.owner_id = $2::uuid)
+    and ($3::text = '' or short_link.status = $3::text)
+    and ($4::text = '' or short_link.tags @> array[$4::text])
+    and ($5::text = ''
+        or ($5::text = 'present' and short_link.note <> '')
+        or ($5::text = 'absent' and short_link.note = ''))
+    and ($6::text = '' or strpos(lower(short_link.note), lower($6::text)) > 0)
+    and ($7::text = ''
+        or short_link.slug ilike '%' || $7::text || '%'
+        or short_link.target_url ilike '%' || $7::text || '%'
+        or ($1::boolean and owner.username ilike '%' || $7::text || '%')
+        or short_link.title ilike '%' || $7::text || '%'
+        or exists (select 1 from unnest(short_link.tags) as tag_value where tag_value ilike '%' || $7::text || '%')
+        or ($1::boolean and owner.nickname ilike '%' || $7::text || '%'))
+order by short_link.created_at desc, short_link.id desc
+limit 101
+`
+
+type SelectShortLinksForFilterParams struct {
+	IsAdmin    bool        `json:"is_admin"`
+	ActorID    pgtype.UUID `json:"actor_id"`
+	Status     string      `json:"status"`
+	Tag        string      `json:"tag"`
+	NoteStatus string      `json:"note_status"`
+	NoteQuery  string      `json:"note_query"`
+	Query      string      `json:"query"`
+}
+
+type SelectShortLinksForFilterRow struct {
+	ID            pgtype.UUID        `json:"id"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	DomainHost    string             `json:"domain_host"`
+	Slug          string             `json:"slug"`
+	TargetUrl     string             `json:"target_url"`
+	Title         string             `json:"title"`
+	Tags          []string           `json:"tags"`
+	OwnerID       pgtype.UUID        `json:"owner_id"`
+	OwnerUsername string             `json:"owner_username"`
+	OwnerNickname string             `json:"owner_nickname"`
+}
+
+func (q *Queries) SelectShortLinksForFilter(ctx context.Context, arg SelectShortLinksForFilterParams) ([]SelectShortLinksForFilterRow, error) {
+	rows, err := q.db.Query(ctx, selectShortLinksForFilter,
+		arg.IsAdmin,
+		arg.ActorID,
+		arg.Status,
+		arg.Tag,
+		arg.NoteStatus,
+		arg.NoteQuery,
+		arg.Query,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SelectShortLinksForFilterRow{}
+	for rows.Next() {
+		var i SelectShortLinksForFilterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UpdatedAt,
+			&i.DomainHost,
+			&i.Slug,
+			&i.TargetUrl,
+			&i.Title,
+			&i.Tags,
+			&i.OwnerID,
+			&i.OwnerUsername,
+			&i.OwnerNickname,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
