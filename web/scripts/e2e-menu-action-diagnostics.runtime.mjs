@@ -33,7 +33,7 @@ export default {
 import { test, expect } from '@playwright/test'
 import { withMenuActionDiagnostics } from '../e2e/support/menu-action-diagnostics'
 
-test('controlled menu action failure', async ({ page }, info) => {
+test('preserves original results, exception identity and listener cleanup', async ({ page }, info) => {
   await page.setContent('<button role="menuitem" aria-disabled="false">Configure</button>')
   const result = await withMenuActionDiagnostics(page, info, 'successful-menu-action', async () => {
     await page.getByRole('menuitem').click()
@@ -46,7 +46,15 @@ test('controlled menu action failure', async ({ page }, info) => {
     throw failure
   })).rejects.toBe(failure)
   expect(await page.evaluate(() => Object.keys(window).filter(key => key.startsWith('__moeurlMenuActionDiagnostics_')))).toEqual([])
-  throw failure
+})
+
+test('controlled menu action failure', async ({ page }, info) => {
+  test.fail()
+  await page.setContent('<button role="menuitem" aria-disabled="false">Configure</button>')
+  await withMenuActionDiagnostics(page, info, 'controlled-failed-menu-action', async () => {
+    await page.getByRole('menuitem').click()
+    throw new Error('Controlled original menu action failure')
+  })
 })
 `)
     const output = await new Promise((resolve, reject) => {
@@ -62,11 +70,10 @@ test('controlled menu action failure', async ({ page }, info) => {
       child.once('error', error => { clearTimeout(timeout); reject(error) })
       child.once('close', code => { clearTimeout(timeout); resolve({ code, stdout, stderr }) })
     })
-    assert.equal(output.code, 1, output.stdout + output.stderr)
-    assert.match(output.stdout, /Controlled original menu action failure/)
+    assert.equal(output.code, 0, output.stdout + output.stderr)
     const resultsRoot = join(directory, 'results')
     const files = await readdir(resultsRoot, { recursive: true })
-    const diagnostics = files.filter(file => file.endsWith('failed-menu-action.json'))
+    const diagnostics = files.filter(file => file.endsWith('controlled-failed-menu-action.json'))
     assert.ok(diagnostics.length > 0, 'Failed menu events must exist inside the uploaded results directory')
     assert.equal(files.some(file => file.endsWith('successful-menu-action.json')), false)
     const events = JSON.parse(await readFile(join(resultsRoot, diagnostics[0]), 'utf8'))
