@@ -1,5 +1,9 @@
 # 技术基线
 
+## v0.98.0 标签合并设计契约
+
+规划 `POST /api/v1/short-link/batch-tag-merge` 与管理对应端点，请求严格 `{items,fromTags,toTag}`，items 1–100、fromTags 2–10，标签最多 32 scalar，body 64 KiB，成功只含 changedCount／unchangedCount 且总和等于选择数。5 秒 WithAuditTx，全部 no-store，复用原错误码与字段名审计，不修改 SQL 语义时不生成 SQLC。来源每行 LF／CRLF 解析，单个标签先拒 raw 控制与损坏 Unicode 再 Go trim。 当前仅正式合同，未实现或验收，准确状态见 [v0.98 验收](v0.98.0-acceptance.md)。
+
 ## v0.97.0 当前筛选选择增量契约
 
 新增 `POST /api/v1/short-link/selection` 与 `POST /api/v1/admin/short-link/selection`。请求体严格使用 `status`、`q`、`tag`、`noteStatus`、`noteQuery`，响应含 `items`，最多 100 项；超限返回业务码 `200123`，HTTP 状态为 200。每项包含 `id`、`updatedAt`、`url`、`title`、`tags`，管理员项增加 `owner.id`、`owner.username` 和 `owner.nickname`。服务端查询限时 5 秒并设置 `Cache-Control: no-store`。新增 SQLC 查询及生成物，没有 schema migration、权限或依赖变化。准确阶段见[v0.97.0 验收](v0.97.0-acceptance.md)。
