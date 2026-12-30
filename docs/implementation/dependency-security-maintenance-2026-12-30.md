@@ -99,3 +99,9 @@ PR #516 合并后，本维护分支通过普通 merge `d8b9b7b3395baa3b149c2380b
 master `5688aa6c` 的 push CI run `52730265204` 中 E2E 为 579 passed、1 failed，v0.27 reconnect 1280 场景的测试通知清理在枚举按钮后，点击等待经历 outside viewport、not stable 和 detached 而超时。该源运行没有 trace，未声称逐帧复现了同一退场时序。
 
 增加固定视口外通知按钮的真实浏览器回归后，旧清理逻辑稳定失败。修正只在测试清理 helper 中同轮调用已有 HTML button 的原生 click 关闭处理，避免等待退场通知的几何稳定性，并保留目标按钮最终为 0 的断言。排序成功／冲突提示、创建成功与真实业务动作断言均在清理之前保留，不用该 helper 替代产品关键交互。独立增量审查通过。Node 26.3.0、单次 4 workers 配置、四套 Compose 复用既有应用／OIDC 镜像时，完整 v0.27 文件含 setup 与新增回归 6/6 通过（1.8 分钟）；ESLint 和差异检查通过。准确新候选 CI 与 master push CI 另核。
+
+### 诊断与清理回归的审查补充
+
+针对 `f41919ce23f6a9065223826f62eb8a5b72a7de69` 的 CodeRabbit 意见，运行时探针在成功与原异常两条路径内保留真实事件数组引用，清理后独立派发全部 6 类捕获事件，并检查原数组未增长及诊断键已删除。临时删除 helper 的监听器移除调用时，探针退出 `1`，捕获数组由 6 条增至 12 条；恢复 helper 后探针退出 `0`，诊断 helper 无净变更。两个技术文档明确诊断文件尽力生成及原 500 毫秒预算内的安装、读取、写入与附件注册限制。域名排序回归增加独立于 helper 选择器的 `data-testid` 前后数量断言，防止空匹配假通过。
+
+本轮 Node 26.3.0 下运行 `node --test scripts/e2e-menu-action-diagnostics.runtime.mjs` 及两处测试文件定向 ESLint，均退出 `0`。同前应用／OIDC 镜像、`MOEURL_E2E_PORT=18080`、`MOEURL_E2E_OIDC_PORT=29000`、`MOEURL_E2E_WORKERS=4` 与单次 `--workers=4` 配置下，完整 v0.27 spec 含 setup 共 6/6 通过，耗时 2.5 分钟，实际使用一个顺序测试 worker。四套本轮 Compose 容器已清理。独立只读增量复审通过。原始日志位于本记录证据目录下的 `listener-removal-red.log`、`listener-removal-green.log` 与 `review-domain-green.log`，浏览器输出为 `review-domain-results/`。准确候选 CI 与合并后的 master CI 仍单独核验。

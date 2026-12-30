@@ -33,19 +33,47 @@ export default {
 import { test, expect } from '@playwright/test'
 import { withMenuActionDiagnostics } from '../e2e/support/menu-action-diagnostics'
 
+/** Keeps a test-only event-array reference so deleting the diagnostic key cannot hide listeners. */
+async function rememberEvents(page) {
+  await page.evaluate(() => {
+    const key = Object.keys(window).find(key => key.startsWith('__moeurlMenuActionDiagnostics_'))
+    if (!key) throw new Error('Missing installed diagnostics')
+    window.__moeurlRetainedEvents = window[key].events
+  })
+}
+/** Dispatches every captured event type after cleanup and observes the retained array directly. */
+async function expectListenersRemoved(page) {
+  const counts = await page.evaluate(() => {
+    const events = window.__moeurlRetainedEvents
+    const before = events.length
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'focusin']) {
+      document.dispatchEvent(new Event(type))
+    }
+    const after = events.length
+    delete window.__moeurlRetainedEvents
+    return { before, after }
+  })
+  expect(counts.before).toBeLessThan(58)
+  expect(counts.after).toBe(counts.before)
+  expect(await page.evaluate(() => Object.keys(window).filter(key => key.startsWith('__moeurlMenuActionDiagnostics_')))).toEqual([])
+}
+
 test('preserves original results, exception identity and listener cleanup', async ({ page }, info) => {
   await page.setContent('<button role="menuitem" aria-disabled="false">Configure</button>')
   const result = await withMenuActionDiagnostics(page, info, 'successful-menu-action', async () => {
     await page.getByRole('menuitem').click()
+    await rememberEvents(page)
     return 'original result'
   })
   expect(result).toBe('original result')
+  await expectListenersRemoved(page)
   const failure = new Error('Controlled original menu action failure')
   await expect(withMenuActionDiagnostics(page, info, 'failed-menu-action', async () => {
     await page.getByRole('menuitem').click()
+    await rememberEvents(page)
     throw failure
   })).rejects.toBe(failure)
-  expect(await page.evaluate(() => Object.keys(window).filter(key => key.startsWith('__moeurlMenuActionDiagnostics_')))).toEqual([])
+  await expectListenersRemoved(page)
 })
 
 test('controlled menu action failure', async ({ page }, info) => {

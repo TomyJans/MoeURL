@@ -1,6 +1,6 @@
 # 技术基线
 
-菜单动作失败时，`web/e2e/support/menu-action-diagnostics.ts` 将最多 64 条语义事件写入测试 `outputPath` 下的 JSON 文件，并按路径附加到 Playwright。诊断共用 500 毫秒预算，不替换原始异常或扩大业务动作超时。`pnpm test:e2e-diagnostics` 在真实 Playwright 文本 reporter 下验证原始失败、JSON 落盘、成功路径无文件和监听器清理，CI 随既有 E2E 运行时检查执行。
+菜单动作失败时，`web/e2e/support/menu-action-diagnostics.ts` 尽力将最多 64 条语义事件写入测试 `outputPath` 下的 JSON 文件，并按路径附加到 Playwright。诊断共用 500 毫秒预算；监听器未能在预算内安装、事件读取或文件写入失败时可能没有附件，附件注册失败时已写出的文件仍可留在输出目录。诊断不替换原始异常或扩大业务动作超时。`pnpm test:e2e-diagnostics` 在真实 Playwright 文本 reporter 下验证原始失败、JSON 落盘、成功路径无文件和监听器清理，CI 随既有 E2E 运行时检查执行。
 
 ## v0.97.0 当前筛选选择增量契约
 

@@ -279,8 +279,11 @@ async function create(page: Page, domain: Domain, domainId: string | null, links
   await dismiss(page)
 }
 test('notification cleanup clears a close button leaving the viewport', async ({ page }) => {
-  await page.setContent('<button aria-label="Dismiss notification" style="position:fixed;left:-1000px" onclick="this.remove()">Close</button>')
+  await page.setContent('<button data-testid="offscreen-notification-close" aria-label="Dismiss notification" style="position:fixed;left:-1000px" onclick="this.remove()">Close</button>')
+  const close = page.getByTestId('offscreen-notification-close')
+  await expect(close).toHaveCount(1)
   await dismiss(page)
+  await expect(close).toHaveCount(0)
 })
 
 /** Clears visible notifications before the next assertion so an older toast cannot satisfy it. */
