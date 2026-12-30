@@ -225,7 +225,7 @@ server {
     location ~ ^/api/v1/(auth/oidc/[^/]+|account/oidc/[^/]+/link)/callback$ {
         limit_req zone=moeurl_oidc_callback burst=10 nodelay;
         access_log /var/log/nginx/access.log moeurl_path_only;
-        error_log /var/log/nginx/error.log crit;
+        error_log /dev/null emerg;
         proxy_pass http://127.0.0.1:8080;
         include /etc/nginx/snippets/moeurl-proxy-headers.conf;
     }
@@ -236,6 +236,8 @@ server {
     }
 }
 ```
+
+登录和绑定 callback 的共享 `location` 将 Nginx 错误日志写入 `/dev/null`，避免代理错误详情附带含 `code`、`state` 的原始请求行。仅提高日志等级仍可能保留这类请求行。该设置会丢弃这两个 callback 的 Nginx 代理错误详情，Nginx 层诊断依赖 path-only 访问日志中的状态码。应用仍保留不含敏感值的安全分类日志。其他路由的错误日志保持原配置。
 
 `/etc/nginx/snippets/moeurl-proxy-headers.conf`：
 

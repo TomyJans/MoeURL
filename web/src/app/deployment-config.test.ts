@@ -313,7 +313,9 @@ describe('deployment configuration', () => {
     expect(deploymentGuide).toContain('log_format moeurl_path_only')
     expect(deploymentGuide).toContain('$request_method $uri $server_protocol')
     expect(deploymentGuide).toContain('access_log /var/log/nginx/access.log moeurl_path_only;')
-    expect(deploymentGuide).toContain('error_log /var/log/nginx/error.log crit;')
+    expect(deploymentGuide).toContain('error_log /dev/null emerg;')
+    expect(deploymentGuide).toContain('该设置会丢弃这两个 callback 的 Nginx 代理错误详情')
+    expect(deploymentGuide).toContain('应用仍保留不含敏感值的安全分类日志')
     expect(deploymentGuide).toContain('OIDC callback 的访问日志不得记录查询参数')
   })
 
@@ -331,14 +333,14 @@ describe('deployment configuration', () => {
     expect(guide).toContain('GET /api/v1/account/oidc/*/link/callback')
   })
 
-  it('applies path-only access and restricted error logging to both documented OIDC callbacks', () => {
+  it('applies path-only access and discarded error details to both documented OIDC callbacks', () => {
     const guide = readFileSync(resolve(repositoryRoot, 'docs/deployment/single-host-compose.md'), 'utf8')
     const locations = [...guide.matchAll(/location ~ ([^\n]+) \{([^}]+)\}/g)]
     for (const pathname of ['/api/v1/auth/oidc/company/callback', '/api/v1/account/oidc/company/link/callback']) {
       const location = locations.find(([, pattern]) => new RegExp(pattern!).test(pathname))
       expect(location, pathname).toBeDefined()
       expect(location![2]).toContain('access_log /var/log/nginx/access.log moeurl_path_only;')
-      expect(location![2]).toContain('error_log /var/log/nginx/error.log crit;')
+      expect(location![2]).toContain('error_log /dev/null emerg;')
       expect(location![2]).toContain('limit_req zone=moeurl_oidc_callback')
       expect(location![2]).toContain('proxy_pass http://127.0.0.1:8080;')
       expect(location![2]).not.toMatch(/\$(request|args|query_string)\b/)
