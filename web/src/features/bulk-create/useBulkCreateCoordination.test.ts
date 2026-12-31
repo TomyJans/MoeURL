@@ -63,6 +63,27 @@ it('preserves the creation UUID and payload through unknown retries and requires
   first.bulk.close(); first.bulk.discard()
   expect(first.preset.operation.value).toBeNull()
 })
+it('retires a definite failed creation locally while another instance still owns an in-flight creation', async () => {
+  const firstRequest = createDeferred<Response>(), fetcher = vi.fn()
+    .mockImplementationOnce(() => firstRequest.promise)
+    .mockResolvedValueOnce(response(null, 200120))
+    .mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      const input = JSON.parse(String(init.body))
+      return response({ requestId: input.requestId, createdCount: input.targetUrls.length })
+    })
+  vi.stubGlobal('fetch', fetcher)
+  const first = mount(), second = mount(first.client)
+  preview(first.bulk); const firstCreating = first.bulk.submit()
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+  preview(second.bulk); await second.bulk.submit()
+  expect(second.bulk.errorKey.value).toBe('bulkCreate.conflict')
+  expect(second.preset.operation.value?.id).not.toBeUndefined()
+  second.bulk.edit(); second.bulk.draft.value = 'https://example.com/retry-after-definite-failure'
+  second.bulk.preview(); await second.bulk.submit()
+  expect(fetcher).toHaveBeenCalledTimes(3)
+  firstRequest.reject(new Error('retired first request'))
+  await firstCreating
+})
 it('restores a detached unknown creation for the original explicit retry or discard protocol', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('lost') }))
   const first = mount(), captured = preview(first.bulk)

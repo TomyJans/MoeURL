@@ -119,7 +119,9 @@ export function useCsvMappingPreference() {
     const context = coordinator.context(identity.scope.value), revision = localRevision
     const ticket = coordinator.startRead(context)
     const value = await read()
-    if (!current(context, revision) || !coordinator.acceptsRead(ticket, coordinator.context(identity.scope.value)) || !value?.config || value.config.columnCount !== columnCount || !canUseConfig(value.config)) return null
+    if (!current(context, revision) || !coordinator.acceptsRead(ticket, coordinator.context(identity.scope.value))) return null
+    if (!value) { error.value ??= 'read'; return null }
+    if (!value.config || value.config.columnCount !== columnCount || !canUseConfig(value.config)) return null
     proposal.value = { config: value.config, context: coordinator.context(identity.scope.value), localRevision, readSequence, ticket }
     return value.config
   }

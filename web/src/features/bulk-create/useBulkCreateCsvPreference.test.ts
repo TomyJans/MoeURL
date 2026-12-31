@@ -79,6 +79,19 @@ describe('live file and preference UI authority', () => {
     reading.resolve(response({ preference: { config, updatedAt: version } }))
     await confirmableWait(ui)
   })
+  it('does not infer an empty preset from a stale cached snapshot when the current read is still in flight', async () => {
+    const first = mount(), second = mount(first.client), reading = createDeferred<Response>()
+    first.client.setQueryData(first.state.mappingPreference.queryKey.value, { config: null, updatedAt: null })
+    const fetcher = vi.fn(() => reading.promise); vi.stubGlobal('fetch', fetcher); await stage(first.state); await stage(second.state)
+    const firstRead = first.state.mappingPreference.read()
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    second.state.mappingTarget.value = 1
+    await fireEvent.click(second.ui.getByTestId('csv-preset-load'))
+    await waitFor(() => expect(second.ui.getByTestId('csv-preset-feedback').textContent).toContain('could not be read'))
+    expect(second.ui.getByTestId('csv-preset-feedback').textContent).not.toContain('no saved mapping')
+    reading.resolve(response({ preference: { config: null, updatedAt: null } }))
+    await firstRead; await nextTick()
+  })
   it.each(['save', 'clear'])('reports %s read failure with the original exact draft', async action => {
     const { state, ui } = mount(); vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('PRIVATE_FAILURE') })); await stage(state)
     state.mappingTarget.value = 1; state.draft.value = 'https://example.com/original'

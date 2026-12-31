@@ -93,7 +93,7 @@ async function prepare(kind: Kind) {
   busy.value = false
   if (kind === 'load') {
     if (!loaded) {
-      notice.value = preference.error.value ?? (!preference.query.data.value?.config ? 'empty' : preference.query.data.value.config.columnCount !== props.state.mappingHeaders.value!.length ? 'columnMismatch' : 'forbidden')
+      notice.value = preference.error.value ?? 'read'
       return
     }
     confirmation.value = { ...captured, kind, config: loaded as CsvMappingConfig, version: preference.query.data.value!.updatedAt, existing: true }

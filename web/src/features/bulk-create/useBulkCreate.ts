@@ -313,7 +313,9 @@ export function useBulkCreate() {
       for (const key of ['short-link', 'short-link-overview']) void client.invalidateQueries({ queryKey: [key] })
       toast.success(t('bulkCreate.success', { count: result.createdCount }, result.createdCount)); reset()
     } catch (error) {
-      coordinator.finish(registered, attempt.transmitted && error instanceof BulkCreateUnknownError ? 'unknown' : 'failure', true)
+      const outcome = attempt.transmitted && error instanceof BulkCreateUnknownError ? 'unknown' : 'failure'
+      coordinator.finish(registered, outcome, true)
+      if (outcome === 'failure' && !registered.hadUnknown && creationOperation === registered) creationOperation = null
       await nextTick()
       if (!isCurrent(token, candidate)) return
       if (error instanceof ApiClientError && [120001, 401, 403].includes(error.code)) {
