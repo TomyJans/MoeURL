@@ -2,12 +2,12 @@
 select user_id from session where id = sqlc.arg(session_id)::text;
 
 -- name: LockOIDCUnlinkRecoveryUser :one
+select id from app_user where id = sqlc.arg(user_id)::uuid for update;
+
+-- name: GetOIDCUnlinkRecoveryUserState :one
 select app_user.status, app_user.deleted_at, app_user.builtin, user_group.key as group_key
 from app_user join user_group on user_group.id = app_user.group_id
-where app_user.id = sqlc.arg(user_id)::uuid
-    and app_user.builtin = false
-    and user_group.key <> 'guest'
-for update of app_user;
+where app_user.id = sqlc.arg(user_id)::uuid;
 
 -- name: LockOIDCUnlinkRecoveryCookie :one
 select id, revoked_at, expires_at from session

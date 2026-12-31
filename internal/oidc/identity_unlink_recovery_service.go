@@ -80,7 +80,14 @@ func (s *IdentityUnlinkRecoveryService) PrepareRecovery(ctx context.Context, ses
 		_ = tx.Rollback(rollbackContext)
 	}()
 	q := sqlc.New(tx)
-	user, err := q.LockOIDCUnlinkRecoveryUser(ctx, owner)
+	_, err = q.LockOIDCUnlinkRecoveryUser(ctx, owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return IdentityUnlinkRecoveryOperation{}, auth.ErrInvalidSession
+	}
+	if err != nil {
+		return IdentityUnlinkRecoveryOperation{}, err
+	}
+	user, err := q.GetOIDCUnlinkRecoveryUserState(ctx, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return IdentityUnlinkRecoveryOperation{}, auth.ErrInvalidSession
 	}
@@ -157,7 +164,13 @@ func (s *IdentityUnlinkRecoveryService) ExecuteRecovery(ctx context.Context, ses
 		_ = tx.Rollback(rollbackContext)
 	}()
 	q := sqlc.New(tx)
-	user, err := q.LockOIDCUnlinkRecoveryUser(ctx, owner)
+	_, err = q.LockOIDCUnlinkRecoveryUser(ctx, owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, auth.ErrInvalidSession
+	} else if err != nil {
+		return false, err
+	}
+	user, err := q.GetOIDCUnlinkRecoveryUserState(ctx, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, auth.ErrInvalidSession
 	} else if err != nil {

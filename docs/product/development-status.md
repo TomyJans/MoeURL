@@ -5,7 +5,7 @@
 
 ## v0.101.0 当前实施与验证缺口（2026-12-31）
 
-[本人解绑 OIDC 身份](scope-v0.101.0.md)合同已由 ee3e0b4a 独立复核通过并冻结。PR #522 已集成，R1 唯一 `CommitLogin` 原子登录提交切片已实现。本轮本地在 Go 1.26.12 下仅完成非数据库轻量及包编译验证，准确命令和边界见[验收第 10 节](../implementation/v0.101.0-acceptance.md#10-r1-源码切片与本地证据边界)。解绑事务、恢复 API／记录表、前端和 E2E 尚未实现，新增 Provider 等待断言的 PostgreSQL 执行及整版验收未完成。PR #524 原 head `8f22906b072a1902dcb1a38ec739624e0e93c4f4` 的 CodeRabbit 有 6 项 actionable findings；本轮整合输入远端 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`，其 CI attempt 2 已全部 11 项成功，本轮新增修订仍须取得新候选 CI。目标 CI、合并、发布或部署不据此宣称完成。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
+[本人解绑 OIDC 身份](scope-v0.101.0.md)合同已由 ee3e0b4a 独立复核通过并冻结。PR #522 已集成，R1 唯一 `CommitLogin` 原子登录提交切片已实现。Recovery 切片在 PR #532 提供 migration、SQLC 查询、PrepareRecovery／ExecuteRecovery 内部服务和真实 PostgreSQL 测试，尚未注册 HTTP route／handler 或应用装配。PR #532 当前 head `896560e2bdbbbc0403f549887d0cfc26d2f4fe03` 已触发准确候选 CI run 53047587209，后端 coverage 已通过 100.00%，Test、Backend Security、E2E 仍运行，CodeRabbit 对该 head 的完整审查有 3 条待处理意见。前端、完整 unlink 流程、cleanup batching 数据库验证和整版验收未完成。此前 Go 1.26.12 真实 PostgreSQL recovery／Revoke 定向测试及完整 auth 包测试结果见[验收第 16 节](../implementation/v0.101.0-acceptance.md#16-恢复内部服务实施前边界)；auth 包为 99.4%，`SessionService.Revoke` 定向语句覆盖 100.0%，本机 race 受 Windows CGO 不可用限制。目标 CI、正常合并、master CI、发布或部署分别留证。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
 
 ## 当前实施（2026-12-31，v0.100.0）
 

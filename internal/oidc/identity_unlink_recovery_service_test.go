@@ -189,6 +189,59 @@ func TestIdentityUnlinkRecoveryExpiredPendingRejectsWithoutRevocation(t *testing
 	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
 }
 
+func TestIdentityUnlinkRecoveryExecuteAfterOwnerGroupChange(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+
+	guestGroup := uuid.New()
+	_, err = pool.Exec(t.Context(), `insert into user_group(id,key,name,permissions,builtin,created_at,updated_at) values($1,'guest','Guest','[]',true,clock_timestamp(),clock_timestamp())`, guestGroup)
+	require.NoError(t, err)
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	blocker, err := pool.Acquire(t.Context())
+	require.NoError(t, err)
+	defer blocker.Release()
+	_, err = blocker.Exec(t.Context(), `begin`)
+	require.NoError(t, err)
+	_, err = blocker.Exec(t.Context(), `select id from app_user where id=$1 for update`, userID)
+	require.NoError(t, err)
+
+	type result struct {
+		completed bool
+		err       error
+	}
+	done := make(chan result, 1)
+	go func() {
+		completed, runErr := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+		done <- result{completed, runErr}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	blocked := false
+	for time.Now().Before(deadline) && !blocked {
+		var pid int32
+		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where wait_event_type=$1 and query like $2 order by query_start desc limit 1`, "Lock", "%select id from app_user where id =%for update%").Scan(&pid)
+		if err == nil {
+			require.NoError(t, pool.QueryRow(t.Context(), `select cardinality(pg_blocking_pids($1))>0`, pid).Scan(&blocked))
+		}
+		if !blocked {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	require.True(t, blocked, "execute did not wait on the owner row lock")
+	_, err = blocker.Exec(t.Context(), `update app_user set group_id=$2, updated_at=clock_timestamp() where id=$1`, userID, guestGroup)
+	require.NoError(t, err)
+	_, err = blocker.Exec(t.Context(), `commit`)
+	require.NoError(t, err)
+
+	got := <-done
+	require.ErrorIs(t, got.err, auth.ErrInvalidSession)
+	require.False(t, got.completed)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+	var state string
+	require.NoError(t, pool.QueryRow(t.Context(), `select state from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&state))
+	require.Equal(t, "pending", state)
+}
+
 func sessionSnapshotForRecovery(t *testing.T, pool *pgxpool.Pool, userID string) string {
 	t.Helper()
 	var snapshot string
