@@ -167,4 +167,11 @@ async function geometry(dialog: Locator) {
 
 
 /** Uses a real touch or keyboard activation without scrolling the feedback into view. */
-async function activate(control: Locator) { if (touchPages.has(control.page())) await control.tap(); else { await control.focus(); await control.press('Enter') } }
+async function activate(control: Locator) {
+  if (touchPages.has(control.page())) await control.tap()
+  else {
+    await expect(control).toBeEnabled()
+    await control.focus()
+    await control.press('Enter')
+  }
+}
