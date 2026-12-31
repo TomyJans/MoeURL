@@ -15,7 +15,9 @@ it('shows the chosen normalized code or random intent in the imported draft and 
   const text = 'target_url,title,tags,custom_slug\nhttps://example.com,<b>literal</b>,[],TeamDocs56\nhttps://example.org,,[],'
   const file = new File([text], 'custom-codes.csv', { type: 'text/csv' })
   Object.defineProperty(file, 'arrayBuffer', { value: async () => new TextEncoder().encode(text).buffer })
-  await fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [file] } })
+  const input = view.container.querySelector('input[type=file]')!
+  await fireEvent.click(input)
+  await fireEvent.change(input, { target: { files: [file] } })
   await waitFor(() => expect(screen.getByTestId('bulk-create-imported-list').textContent).toContain('teamdocs56'))
   expect(screen.getByTestId('bulk-create-imported-list').textContent).toContain('bulkCreate.randomSlug')
   expect(screen.getByTestId('bulk-create-imported-list').textContent).toContain('<b>literal</b>')

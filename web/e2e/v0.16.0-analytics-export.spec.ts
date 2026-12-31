@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test as base } from '@playwright/test'
 import type { APIResponse, BrowserContext, Page, Response, TestInfo } from '@playwright/test'
 import type { ShortLink, ShortLinkStatisticsResponse } from '../src/entities/short-link/model'
+import { withStageDiagnostics } from './support/stage-diagnostics'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
 
 interface Scenario { owner: Page; admin: Page; link: ShortLink; username: string }
@@ -240,11 +241,13 @@ for (const scope of ['own', 'admin'] as const) {
         { value: 'alpha.example.test', visitCount: 1 }, { value: 'beta.example.test', visitCount: 1 },
       ])
       await expect(page.getByText('导出当前已应用日期范围的聚合统计。', { exact: true })).toBeVisible()
-      await page.getByRole('combobox', { name: '统计日期范围', exact: true }).press('Enter')
-      await page.getByRole('option', { name: '自定义日期', exact: true }).click()
       const included = { startDate: dateOffset(defaultData.range.endDate, -1), endDate: defaultData.range.endDate }
-      await page.getByLabel('开始日期（UTC）', { exact: true }).fill(included.startDate)
-      await page.getByLabel('结束日期（UTC）', { exact: true }).fill(included.endDate)
+      await withStageDiagnostics([page], testInfo, 'analytics-range', async diagnostics => {
+        await diagnostics.step('open-range', () => diagnostics.operation('range-control', 'enter', () => page.getByRole('combobox', { name: '统计日期范围', exact: true }).press('Enter')))
+        await diagnostics.step('select-custom', () => diagnostics.operation('custom-option', 'click', () => page.getByRole('option', { name: '自定义日期', exact: true }).click()))
+        await diagnostics.step('fill-start', () => diagnostics.operation('start-date', 'fill', () => page.getByLabel('开始日期（UTC）', { exact: true }).fill(included.startDate)))
+        await diagnostics.step('fill-end', () => diagnostics.operation('end-date', 'fill', () => page.getByLabel('结束日期（UTC）', { exact: true }).fill(included.endDate)))
+      })
       response = nextStatistics(page, endpoint, link.id, included)
       await page.getByRole('button', { name: '应用', exact: true }).click()
       const applied = await statisticsPayload(await response)

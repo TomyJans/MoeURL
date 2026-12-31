@@ -137,6 +137,8 @@ test('v0.76.0 en 390px rejects noncanonical caps without replacing a manual draf
 test('v0.76.0 en 390px user grants retire unknown caps and preserve unlimited and replacement drafts', async ({ scenario }, info) => {
   test.setTimeout(180_000)
   const { page, manager, user } = scenario, original = await userGroup(manager), failures: unknown[] = [], outcomes: unknown[] = []
+  const writes: { requestId: string; items: Item[] }[] = []
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint) writes.push(request.postDataJSON()) })
   try {
     for (const kind of ['capped-import', 'capped-snapshot', 'capped-unknown', 'replacement', 'empty-import', 'empty-snapshot'] as const) {
       await setGrants(manager, [...new Set([...original.permissions, ...required])]); await page.goto('/link'); await activate(page.getByTestId('bulk-create-open'))
@@ -156,7 +158,21 @@ test('v0.76.0 en 390px user grants retire unknown caps and preserve unlimited an
       } else await refreshAuthority(page, user.id, false)
       if (kind.startsWith('capped')) {
         await expect(dialog).toBeHidden(); await setGrants(manager, [...new Set([...original.permissions, ...required])]); await refreshAuthority(page, user.id, true)
-        await activate(page.getByTestId('bulk-create-open')); await expect(dialog.getByRole('textbox')).toHaveValue(''); await expect(page.getByTestId('bulk-create-request-id')).toHaveCount(0); await activate(page.getByTestId('bulk-create-close'))
+        await activate(page.getByTestId('bulk-create-open'))
+        if (kind === 'capped-unknown') {
+          await expect(page.getByTestId('bulk-create-request-id')).toHaveText(oldId!)
+          await expect(page.getByTestId('bulk-create-error')).toContainText('unknown')
+          await expect(page.getByTestId('bulk-create-preview-list')).toContainText(item.targetUrl)
+          await expect(page.getByTestId('bulk-create-edit')).toBeDisabled(); await expect(dialog.getByRole('textbox')).toHaveCount(0)
+          expect(writes.filter(write => write.requestId === oldId)).toEqual(Array(2).fill({ requestId: oldId, items: [item] }))
+          const count = writes.length
+          await activate(page.getByTestId('bulk-create-close')); await expect(page.getByTestId('bulk-create-close-warning')).toBeVisible()
+          await activate(page.getByTestId('bulk-create-keep')); await expect(page.getByTestId('bulk-create-close-warning')).toHaveCount(0)
+          await expect(page.getByTestId('bulk-create-request-id')).toHaveText(oldId!); expect(writes).toHaveLength(count)
+          await activate(page.getByTestId('bulk-create-close')); await activate(page.getByTestId('bulk-create-discard')); await expect(dialog).toBeHidden()
+          expect(writes).toHaveLength(count); await activate(page.getByTestId('bulk-create-open'))
+        }
+        await expect(dialog.getByRole('textbox')).toHaveValue(''); await expect(page.getByTestId('bulk-create-request-id')).toHaveCount(0); await activate(page.getByTestId('bulk-create-close'))
       } else {
         await expect(dialog).toBeVisible()
         if (kind === 'replacement') await expect(dialog.getByRole('textbox')).toHaveValue(item.targetUrl)

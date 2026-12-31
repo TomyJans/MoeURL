@@ -47,6 +47,16 @@ async function select(container: Element, text: string) {
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('explicit bilingual mapped CSV controls', () => {
+  it('treats a complete replacement as explicit empty choices and safely retires its notification', async () => {
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+    const props = { headers: ['url', 'title'], target: 0, title: null, tags: null, customSlug: null, redirectMode: null, expiration: null, visitLimit: null, countdown: null, titleAllowed: true, tagsAllowed: true, advancedAllowed: true }
+    const view = render(BulkCreateCsvMapping, { props, global: { plugins: [i18n], stubs: componentStubs } })
+    await view.rerender({ replacement: { target: 0, title: null, tags: null, customSlug: null, redirectMode: null, expiration: null, visitLimit: null, countdown: null } })
+    await view.rerender({ replacement: null })
+    await fireEvent.click(screen.getByRole('button', { name: 'Match empty choices by header' }))
+    expect(screen.getByRole('status').textContent).toContain('No additional')
+    expect(view.emitted()['update:title']).toBeUndefined()
+  })
   it('clears the previous matching feedback when headers change without remounting', async () => {
     const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
     const view = render(BulkCreateCsvMapping, {
