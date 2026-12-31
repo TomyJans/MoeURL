@@ -192,6 +192,8 @@ for (const language of ['en', 'zh-CN'] as const) for (const width of [1280, 390]
       const endpoint = '/api/v1/' + (scope === 'admin' ? 'admin/' : '') + 'short-link/update'
       await withMenuActionDiagnostics(page, info, `ip-${scope}-allowed-menu-action`, async () => {
         await row.getByRole('button', { name: labels.more, exact: true }).click()
+        // Resolve focus scrolling before the pointer press and release.
+        await page.getByRole('menuitem', { name: labels.configure, exact: true }).focus()
         await page.getByRole('menuitem', { name: labels.configure, exact: true }).click()
         await target.fill('https://203.0.113.20/changed')
       })
@@ -205,6 +207,7 @@ for (const language of ['en', 'zh-CN'] as const) for (const width of [1280, 390]
       await page.reload()
       await withMenuActionDiagnostics(page, info, `ip-${scope}-denied-menu-action`, async () => {
         await row.getByRole('button', { name: labels.more, exact: true }).click()
+        await page.getByRole('menuitem', { name: labels.configure, exact: true }).focus()
         await page.getByRole('menuitem', { name: labels.configure, exact: true }).click()
         await target.fill('https://[::ffff:192.0.2.1]/changed')
       })
