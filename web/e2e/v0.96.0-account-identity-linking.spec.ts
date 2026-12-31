@@ -368,7 +368,7 @@ function expireOwnedSessionWindow(info: TestInfo, userId: string) {
   expect(owned!.Config.Labels['com.docker.compose.service']).toBe('postgres')
   expect(owned!.State.Running).toBe(true)
   expect(owned!.Mounts.some(mount => mount.Name === `${project}_postgres-data`)).toBe(true)
-  expect(run(['exec', container, 'psql', '-U', 'moeurl', '-d', 'moeurl', '-v', 'ON_ERROR_STOP=1', '-Atc', `update session set created_at=clock_timestamp()-interval '5 minutes' where user_id='${userId}' returning user_id::text`])).toBe(userId)
+  expect(run(['exec', container, 'psql', '-U', 'moeurl', '-d', 'moeurl', '-v', 'ON_ERROR_STOP=1', '-qAtc', `update session set created_at=clock_timestamp()-interval '5 minutes' where user_id='${userId}' returning user_id::text`])).toBe(userId)
 }
 
 test('an IdP cancellation returns a friendly result and leaves the authoritative binding unchanged', async ({ page, scenario }) => {
