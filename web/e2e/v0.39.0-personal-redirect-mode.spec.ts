@@ -7,6 +7,7 @@ import type { RedirectMode } from '../src/entities/short-link/model'
 import type { DomainRedirectDefaultSetting } from '../src/entities/domain/redirect-default'
 import type { UserGroup } from '../src/entities/user-group/api'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
+import { withRedirectSelectDiagnostics } from './support/select-action-diagnostics'
 
 interface Account { id: string; username: string }
 interface Preference { redirectMode: RedirectMode | null; updatedAt: string | null }
@@ -213,10 +214,12 @@ async function signOut(page: Page) {
 }
 /** Selects through the actual listbox and confirms the displayed draft value. */
 async function choose(page: Page, name: RegExp) {
-  const form = page.getByTestId('redirect-preference-form')
-  await form.getByRole('combobox', { name: modeLabel }).press('Enter')
-  await page.getByRole('option', { name, exact: true }).click()
-  await expect(form.locator('.v-select__selection-text')).toHaveText(name)
+  await withRedirectSelectDiagnostics(page, test.info(), async () => {
+    const form = page.getByTestId('redirect-preference-form')
+    await form.getByRole('combobox', { name: modeLabel }).press('Enter')
+    await page.getByRole('option', { name, exact: true }).click()
+    await expect(form.locator('.v-select__selection-text')).toHaveText(name)
+  })
 }
 /** Verifies the outgoing CAS version, no-store response and newly persisted revision. */
 async function save(page: Page, redirectMode: RedirectMode | null, expectedUpdatedAt: string | null): Promise<Preference> {

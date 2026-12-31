@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
-import { e2eAdminPassword, e2eAdminUsername, e2ePort, expectNoHorizontalOverflow, findShortLink, readVisitCount } from './support'
+import { e2eAdminPassword, e2eAdminUsername, e2ePort, expectNoHorizontalOverflow, findShortLink, readVisitCount, shouldSkipDockerCompose } from './support'
 
 const primaryOrigin = `http://127.0.0.1:${e2ePort}`
 const secondaryOrigin = `http://localhost:${e2ePort}`
@@ -20,7 +20,7 @@ interface DomainRecord {
 // The linked secondary domain cannot be deleted even after its link is soft-deleted.
 // Playwright tears down the entire disposable Compose project after this scenario.
 test('v0.8.0 lets an authorized member create a link served only on its assigned Host', async ({ browser, page }, testInfo) => {
-  test.skip(process.env.MOEURL_E2E_SKIP_DOCKER === '1' || process.env.MOEURL_E2E_SKIP_DOCKER === 'true', 'Requires an isolated Compose database')
+  test.skip(shouldSkipDockerCompose(), 'Requires an isolated Compose database')
   testInfo.setTimeout(120_000)
   await login(page)
   const initial = await listDomains(page)

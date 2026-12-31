@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { expect, test as base } from '@playwright/test'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
-import { e2eAdminPassword, e2eAdminUsername, e2eHost, e2eOIDCPort, expectNoHorizontalOverflow } from './support'
+import { e2eAdminPassword, e2eAdminUsername, e2eHost, e2eOIDCPort, expectNoHorizontalOverflow, shouldSkipDockerCompose } from './support'
 
 interface Account { id: string; username: string; nickname: string; group: string; supplementalGroups?: string[] }
 interface Provider { id: string; key: string; displayName: string; issuerUrl: string; clientId: string; allowedEmailDomains: string[]; enabled: boolean; updatedAt: string; callbackUrl: string; linkCallbackUrl: string; groupMapping: { enabled: boolean; claimName: string; mappings: Array<{ externalValue: string; groupKey: string }> } }
@@ -301,16 +302,77 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
   })
 }
 
-test('pure OIDC users only see existing binding and the password eligibility explanation', async ({ page, scenario }) => {
-  const provider = await scenario.provider()
-  await page.goto('/login?redirect=/profile')
-  await page.getByText(provider.displayName, { exact: true }).click()
-  await expect(page).toHaveURL(/\/profile$/)
-  scenario.accounts.push(await current(page))
-  await expect(panel(page)).toContainText('本版新增绑定需要已有本地密码')
-  await expect(row(page, provider.key)).toContainText('已绑定')
-  await expect(panel(page).getByRole('button', { name: '绑定', exact: true })).toHaveCount(0)
-})
+for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
+  test(`pure OIDC account uses a recent login to add an identity ${locale} ${width}`, async ({ page, scenario }, info) => {
+    const existing = await scenario.provider(), target = await scenario.provider()
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
+    await page.goto('/login?redirect=/profile')
+    await page.getByText(existing.displayName, { exact: true }).click()
+    await expect(page).toHaveURL(/\/profile$/)
+    const before = await current(page)
+    scenario.accounts.push(before)
+    const session = (await page.context().cookies()).find(cookie => cookie.name === 'moeurl_session')?.value
+    await expect(row(page, existing.key)).toContainText(locale === 'en' ? 'Linked' : '已绑定')
+    await expect(panel(page)).toContainText(locale === 'en' ? 'Your recent OIDC sign-in is verified.' : '已使用近期 OIDC 登录验证')
+    await begin(page, target.key)
+    await expect(page.getByRole('dialog').getByLabel(/^(当前密码|Current password)$/)).toHaveCount(0)
+    await expectNoHorizontalOverflow(page)
+    await screenshot(page, info, `pure-oidc-confirm-${locale}-${width}`)
+    const request = page.waitForRequest(value => new URL(value.url()).pathname.endsWith(`/${target.key}/link/start`))
+    await page.getByRole('dialog').getByRole('button', { name: /^(验证并继续|Verify and continue)$/ }).click()
+    expect((await request).postDataJSON()).toEqual({})
+    await expect(page).toHaveURL(/\/profile$/)
+    await expect(row(page, target.key)).toContainText(locale === 'en' ? 'Linked' : '已绑定')
+    expect(await current(page)).toEqual(before)
+    expect((await page.context().cookies()).find(cookie => cookie.name === 'moeurl_session')?.value).toBe(session)
+    await screenshot(page, info, `pure-oidc-linked-${locale}-${width}`)
+    await logout(page)
+    await page.goto('/login?redirect=/profile')
+    await page.getByText(target.displayName, { exact: true }).click()
+    await expect(page).toHaveURL(/\/profile$/)
+    expect((await current(page)).id).toBe(before.id)
+  })
+
+  test.describe(`pure OIDC account must log in again after the window ${locale} ${width}`, () => {
+    test.skip(shouldSkipDockerCompose(), 'This session-expiration fixture requires the owned Compose database.')
+    test(`rejects an expired OIDC session`, async ({ page, scenario }, info) => {
+      const existing = await scenario.provider(), target = await scenario.provider()
+      await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript(value => localStorage.setItem('moeurl.language', value), locale)
+      await page.goto('/login?redirect=/profile')
+      await page.getByText(existing.displayName, { exact: true }).click()
+      await expect(page).toHaveURL(/\/profile$/)
+      const account = await current(page)
+      scenario.accounts.push(account)
+      expireOwnedSessionWindow(info, account.id)
+      await page.reload()
+      await expect(panel(page)).toContainText(locale === 'en' ? 'Sign out and sign in through an existing OIDC identity' : '请退出并通过已有 OIDC 身份重新登录')
+      await expect(row(page, target.key).getByRole('button', { name: /^(绑定|Link)$/ })).toBeDisabled()
+      const rejected = await page.request.post(`/api/v1/account/oidc/${target.key}/link/start`, { data: {}, headers: { 'X-MoeURL-Expected-User-ID': account.id } })
+      expect(rejected.status()).toBe(200)
+      expect(await rejected.json()).toMatchObject({ code: 340108 })
+      await expectNoHorizontalOverflow(page)
+      await screenshot(page, info, `pure-oidc-expired-${locale}-${width}`)
+    })
+  })
+}
+
+/** Changes only the disposable worker database to exercise an elapsed authentication window. */
+function expireOwnedSessionWindow(info: TestInfo, userId: string) {
+  const project: unknown = info.config.metadata.e2eComposeProjectNames[info.parallelIndex]
+  if (info.config.metadata.e2eSkipDockerCompose || typeof project !== 'string' || !/^moeurl-e2e-[a-z0-9][a-z0-9_-]*$/.test(project) || !/^[a-f0-9-]{36}$/.test(userId)) throw new Error('Expected an owned E2E session fixture')
+  const run = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', timeout: 10_000 }).trim()
+  const containers = run(['ps', '-q', '--filter', `label=com.docker.compose.project=${project}`, '--filter', 'label=com.docker.compose.service=postgres']).split(/\s+/)
+  expect(containers).toHaveLength(1)
+  const container = containers[0]!
+  const [owned] = JSON.parse(run(['inspect', container])) as { Config: { Labels: Record<string, string> }; State: { Running: boolean }; Mounts: { Name?: string }[] }[]
+  expect(owned!.Config.Labels['com.docker.compose.project']).toBe(project)
+  expect(owned!.Config.Labels['com.docker.compose.service']).toBe('postgres')
+  expect(owned!.State.Running).toBe(true)
+  expect(owned!.Mounts.some(mount => mount.Name === `${project}_postgres-data`)).toBe(true)
+  expect(run(['exec', container, 'psql', '-U', 'moeurl', '-d', 'moeurl', '-v', 'ON_ERROR_STOP=1', '-qAtc', `update session set created_at=clock_timestamp()-interval '5 minutes' where user_id='${userId}' returning user_id::text`])).toBe(userId)
+}
 
 test('an IdP cancellation returns a friendly result and leaves the authoritative binding unchanged', async ({ page, scenario }) => {
   const account = await scenario.account(), provider = await scenario.provider()

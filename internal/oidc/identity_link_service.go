@@ -23,6 +23,7 @@ import (
 )
 
 const identityLinkVerifierPurpose = "identity-link-verifier"
+const identityLinkPureOIDCVerifierPurpose = "identity-link-pure-oidc-verifier"
 
 type identityLinkDatabase interface {
 	sqlc.DBTX
@@ -62,7 +63,16 @@ func (s *IdentityLinkService) List(ctx context.Context, sessionID, expectedUserI
 	if err != nil {
 		return IdentityLinkList{}, err
 	}
-	result := IdentityLinkList{CanLink: s.runtimeAvailable() && account.PasswordHash.Valid && auth.SupportsLocalPassword(account.PasswordHash.String), Providers: make([]IdentityLinkProvider, 0, len(rows))}
+	canPassword := account.PasswordHash.Valid && auth.SupportsLocalPassword(account.PasswordHash.String)
+	canPure, recent := false, false
+	if !account.PasswordHash.Valid {
+		state, stateErr := s.reauthenticationState(ctx, sessionID, expectedUserID)
+		if stateErr != nil {
+			return IdentityLinkList{}, stateErr
+		}
+		canPure, recent = state.HasExistingIdentity, state.RecentSession
+	}
+	result := IdentityLinkList{CanLink: s.runtimeAvailable() && (canPassword || canPure), RequiresPassword: canPassword, ReauthenticationRequired: canPure && !recent, Providers: make([]IdentityLinkProvider, 0, len(rows))}
 	for _, row := range rows {
 		available := row.Available && s.runtimeAvailable()
 		if available {
@@ -78,6 +88,13 @@ func (s *IdentityLinkService) List(ctx context.Context, sessionID, expectedUserI
 		result.Providers = append(result.Providers, IdentityLinkProvider{row.Key, row.DisplayName, available, row.Linked})
 	}
 	return result, nil
+}
+func (s *IdentityLinkService) reauthenticationState(ctx context.Context, sessionID, userID string) (sqlc.GetOIDCIdentityLinkReauthenticationStateRow, error) {
+	row, err := sqlc.New(s.database).GetOIDCIdentityLinkReauthenticationState(ctx, sqlc.GetOIDCIdentityLinkReauthenticationStateParams{SessionID: sessionID, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, auth.ErrInvalidSession
+	}
+	return row, err
 }
 func (s *IdentityLinkService) account(ctx context.Context, sessionID, expectedUserID string) (sqlc.GetPasswordAccountBySessionRow, error) {
 	id, err := uuid.Parse(expectedUserID)
@@ -100,7 +117,7 @@ func (s *IdentityLinkService) account(ctx context.Context, sessionID, expectedUs
 	return row, nil
 }
 
-// Start proves the raw current password, then saves a session-bound attempt under fresh locks.
+// Start proves the current password or recent OIDC session before saving a bound attempt.
 func (s *IdentityLinkService) Start(ctx context.Context, sessionID, expectedUserID, providerKey, currentPassword string) (IdentityLinkStart, error) {
 	if !acquireLoginSlot(s.startSlots) {
 		return IdentityLinkStart{}, auth.ErrLoginRateLimited
@@ -108,15 +125,28 @@ func (s *IdentityLinkService) Start(ctx context.Context, sessionID, expectedUser
 	defer releaseLoginSlot(s.startSlots)
 	ctx, cancel := context.WithTimeout(ctx, loginOperationTimeout)
 	defer cancel()
-	if _, err := s.account(ctx, sessionID, expectedUserID); err != nil {
-		return IdentityLinkStart{}, err
-	}
-	userID, err := s.passwords.VerifyCurrentPassword(ctx, sessionID, currentPassword)
+	account, err := s.account(ctx, sessionID, expectedUserID)
 	if err != nil {
 		return IdentityLinkStart{}, err
 	}
-	if userID != expectedUserID {
-		return IdentityLinkStart{}, ErrPermissionDenied
+	userID := expectedUserID
+	pureOIDC := !account.PasswordHash.Valid
+	if pureOIDC {
+		state, stateErr := s.reauthenticationState(ctx, sessionID, expectedUserID)
+		if stateErr != nil {
+			return IdentityLinkStart{}, stateErr
+		}
+		if !state.HasExistingIdentity || !state.RecentSession {
+			return IdentityLinkStart{}, ErrOIDCReauthenticationRequired
+		}
+	} else {
+		userID, err = s.passwords.VerifyCurrentPassword(ctx, sessionID, currentPassword)
+		if err != nil {
+			return IdentityLinkStart{}, err
+		}
+		if userID != expectedUserID {
+			return IdentityLinkStart{}, ErrPermissionDenied
+		}
 	}
 	provider, err := s.loadProvider(ctx, providerKey)
 	if err != nil {
@@ -135,7 +165,11 @@ func (s *IdentityLinkService) Start(ctx context.Context, sessionID, expectedUser
 	nonceHash := sha256.Sum256([]byte(nonce))
 	sessionHash := sha256.Sum256([]byte(sessionID))
 	browserHash := sha256.Sum256([]byte(browser))
-	ciphertext, err := s.secrets.Seal(identityLinkVerifierPurpose, base64.RawURLEncoding.EncodeToString(stateHash[:]), []byte(verifier))
+	purpose := identityLinkVerifierPurpose
+	if pureOIDC {
+		purpose = identityLinkPureOIDCVerifierPurpose
+	}
+	ciphertext, err := s.secrets.Seal(purpose, base64.RawURLEncoding.EncodeToString(stateHash[:]), []byte(verifier))
 	if err != nil {
 		return IdentityLinkStart{}, err
 	}
@@ -147,7 +181,7 @@ func (s *IdentityLinkService) Start(ctx context.Context, sessionID, expectedUser
 			}
 			return err
 		}
-		if err := s.lockActor(ctx, q, userID, sessionID); err != nil {
+		if err := s.lockActor(ctx, q, userID, sessionID, pureOIDC); err != nil {
 			return err
 		}
 		id, _ := uuid.Parse(userID)
@@ -202,6 +236,10 @@ func (s *IdentityLinkService) Callback(ctx context.Context, sessionID, providerK
 		return ErrLoginFailed
 	}
 	verifier, err := s.secrets.Open(identityLinkVerifierPurpose, base64.RawURLEncoding.EncodeToString(stateHash[:]), attempt.VerifierCiphertext)
+	pureOIDC := err != nil
+	if err != nil {
+		verifier, err = s.secrets.Open(identityLinkPureOIDCVerifierPurpose, base64.RawURLEncoding.EncodeToString(stateHash[:]), attempt.VerifierCiphertext)
+	}
 	if err != nil {
 		return ErrLoginFailed
 	}
@@ -224,7 +262,7 @@ func (s *IdentityLinkService) Callback(ctx context.Context, sessionID, providerK
 		if err := q.LockExternalIdentityKey(ctx, uuid.UUID(provider.ID.Bytes).String()+":"+claims.Subject); err != nil {
 			return err
 		}
-		if err := s.lockActor(ctx, q, userID, sessionID); err != nil {
+		if err := s.lockActor(ctx, q, userID, sessionID, pureOIDC); err != nil {
 			return err
 		}
 		owner, err := q.GetExternalIdentityUser(ctx, sqlc.GetExternalIdentityUserParams{ProviderID: provider.ID, Subject: claims.Subject})
@@ -280,7 +318,7 @@ func (s *IdentityLinkService) lockProvider(ctx context.Context, q *sqlc.Queries,
 	}
 	return nil
 }
-func (s *IdentityLinkService) lockActor(ctx context.Context, q *sqlc.Queries, userID, sessionID string) error {
+func (s *IdentityLinkService) lockActor(ctx context.Context, q *sqlc.Queries, userID, sessionID string, pureOIDC bool) error {
 	hash, err := q.GetPasswordAccountForUpdate(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.ErrInvalidSession
@@ -288,14 +326,29 @@ func (s *IdentityLinkService) lockActor(ctx context.Context, q *sqlc.Queries, us
 	if err != nil {
 		return err
 	}
-	if !hash.Valid || !auth.SupportsLocalPassword(hash.String) {
+	if pureOIDC && hash.Valid {
+		return ErrOIDCReauthenticationRequired
+	}
+	if !pureOIDC && (!hash.Valid || !auth.SupportsLocalPassword(hash.String)) {
 		return auth.ErrPasswordUnavailable
 	}
 	_, err = q.GetPasswordSessionForUpdate(ctx, sqlc.GetPasswordSessionForUpdateParams{SessionID: sessionID, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.ErrInvalidSession
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if pureOIDC {
+		state, stateErr := q.GetOIDCIdentityLinkReauthenticationState(ctx, sqlc.GetOIDCIdentityLinkReauthenticationStateParams{SessionID: sessionID, UserID: userID})
+		if stateErr != nil {
+			return stateErr
+		}
+		if !state.HasExistingIdentity || !state.RecentSession {
+			return ErrOIDCReauthenticationRequired
+		}
+	}
+	return nil
 }
 func (s *IdentityLinkService) transaction(ctx context.Context, actor string, fn func(*sqlc.Queries) error) error {
 	tx, err := s.database.Begin(ctx)

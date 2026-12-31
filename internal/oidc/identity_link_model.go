@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-var ErrIdentityLinkConflict = errors.New("OIDC identity link conflict")
+var (
+	ErrIdentityLinkConflict         = errors.New("OIDC identity link conflict")
+	ErrOIDCReauthenticationRequired = errors.New("recent OIDC authentication required")
+)
 
 // IdentityLinkProvider exposes only the current owner's binding status.
 type IdentityLinkProvider struct {
@@ -18,8 +21,10 @@ type IdentityLinkProvider struct {
 
 // IdentityLinkList contains current credential capability and provider status.
 type IdentityLinkList struct {
-	CanLink   bool                   `json:"canLink"`
-	Providers []IdentityLinkProvider `json:"providers"`
+	CanLink                  bool                   `json:"canLink"`
+	RequiresPassword         bool                   `json:"requiresPassword"`
+	ReauthenticationRequired bool                   `json:"reauthenticationRequired"`
+	Providers                []IdentityLinkProvider `json:"providers"`
 }
 
 // IdentityLinkStart is request-local cookie metadata and must never be serialized.

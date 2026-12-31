@@ -9,7 +9,9 @@
       <v-btn variant="text" :disabled="query.isFetching.value" @click="query.refetch()">{{ t('oidcIdentityLink.retry') }}</v-btn>
     </v-alert>
     <template v-else-if="eligible && directory">
-      <p v-if="!directory.canLink">{{ t('oidcIdentityLink.passwordRequired') }}</p>
+      <p v-if="directory.reauthenticationRequired">{{ t('oidcIdentityLink.reauthenticationRequired') }}</p>
+      <p v-else-if="directory.canLink && !directory.requiresPassword">{{ t('oidcIdentityLink.recentAuthentication') }}</p>
+      <p v-else-if="!directory.canLink">{{ t('oidcIdentityLink.passwordRequired') }}</p>
       <p v-if="directory.providers.length === 0">{{ t('oidcIdentityLink.empty') }}</p>
       <ul class="oidc-identity-link__providers">
         <li v-for="provider in directory.providers" :key="provider.key" :data-provider-key="provider.key">
@@ -28,7 +30,7 @@
         <v-card-text>
           <form id="oidc-identity-link-form" data-testid="oidc-identity-link-form" class="oidc-identity-link__form" novalidate @submit.prevent="submit">
             <p>{{ t('oidcIdentityLink.confirmation') }}</p>
-            <v-text-field v-model="currentPassword" :label="t('oidcIdentityLink.currentPassword')" :error-messages="errors.currentPassword" :disabled="pending" type="password" autocomplete="current-password" variant="outlined" />
+            <v-text-field v-if="directory?.requiresPassword" v-model="currentPassword" :label="t('oidcIdentityLink.currentPassword')" :error-messages="errors.currentPassword" :disabled="pending" type="password" autocomplete="current-password" variant="outlined" />
           </form>
         </v-card-text>
         <v-card-actions class="oidc-identity-link__actions">
@@ -70,7 +72,7 @@ let sequence = 0
 const passwordSchema = z.string().refine(value => value.length > 0 && !/[\uD800-\uDFFF]/u.test(value) && new globalThis.TextEncoder().encode(value).length <= 4096)
 const eligible = computed(() => mounted.value && props.active && !revoked.value && !!props.userId && identity.scope.value.userId === props.userId)
 const queryKey = computed(() => ['account', 'oidc-identities', identity.scope.value.userId, identity.scope.value.epoch] as const)
-const callbackMessages: Record<string, string> = { linked: 'returned', failed: 'failed', conflict: 'conflict', not_allowed: 'notAllowed', session_expired: 'sessionExpired' }
+const callbackMessages: Record<string, string> = { linked: 'returned', failed: 'failed', conflict: 'conflict', not_allowed: 'notAllowed', session_expired: 'sessionExpired', reauthentication_required: 'reauthenticationRequired' }
 const marker = route.query?.oidcLinkResult
 const callbackMessage = ref(typeof marker === 'string' ? Object.hasOwn(callbackMessages, marker) ? callbackMessages[marker] : 'failed' : marker === undefined ? '' : 'failed')
 if (marker !== undefined) {
@@ -96,7 +98,7 @@ const query = useQuery({
   },
 })
 const directory = query.data
-const locked = computed(() => !eligible.value || pending.value || query.isFetching.value || query.isError.value || !directory.value?.canLink)
+const locked = computed(() => !eligible.value || pending.value || query.isFetching.value || query.isError.value || !directory.value?.canLink || directory.value?.reauthenticationRequired)
 /** Keeps upstream protocol details and secrets outside the query error tree. */
 function directoryUnavailable() { return new Error('Identity directory unavailable') }
 watch(identity.scope, (_owner, previous) => {
@@ -116,7 +118,7 @@ function closeConfirmation() {
   selected.value = null
   pending.value = false
   resetForm({ values: { currentPassword: '' } })
-  if (requestInput) { requestInput.currentPassword = ''; requestInput = undefined }
+  if (requestInput) { if (requestInput.currentPassword !== undefined) requestInput.currentPassword = ''; requestInput = undefined }
 }
 
 /** Opens confirmation only from a fresh, available, unlinked provider row. */
@@ -142,12 +144,12 @@ async function expireSession() {
 /** Sends one direct request and permits navigation only while its exact owner remains active. */
 async function submit() {
   if (locked.value || !selected.value) return
-  if (!passwordSchema.safeParse(values.currentPassword).success) { setErrors({ currentPassword: t('oidcIdentityLink.invalidPassword') }); return }
+  if (directory.value?.requiresPassword && !passwordSchema.safeParse(values.currentPassword).success) { setErrors({ currentPassword: t('oidcIdentityLink.invalidPassword') }); return }
   const owner = identity.scope.value
   const provider = selected.value
   if (!directory.value!.providers.some(row => row.key === provider && row.available && !row.linked)) return
   const request = ++sequence
-  requestInput = { currentPassword: values.currentPassword }
+  requestInput = directory.value?.requiresPassword ? { currentPassword: values.currentPassword } : {}
   const input = requestInput
   pending.value = true
   try {
@@ -166,12 +168,12 @@ async function submit() {
     if (error instanceof ApiClientError && error.code === 401) { await expireSession(); return }
     if (request !== sequence) return
     const code = error instanceof ApiClientError ? error.code : 0
-    const messages: Record<number, string> = { 100001: 'invalid', 110101: 'wrongPassword', 110103: 'rateLimited', 110105: 'passwordRequired', 120001: 'notAllowed', 340101: 'unavailable', 340106: 'conflict', 340107: 'notAllowed', 340104: 'unavailable' }
+    const messages: Record<number, string> = { 100001: 'invalid', 110101: 'wrongPassword', 110103: 'rateLimited', 110105: 'passwordRequired', 120001: 'notAllowed', 340101: 'unavailable', 340106: 'conflict', 340107: 'notAllowed', 340108: 'reauthenticationRequired', 340104: 'unavailable' }
     toast.error(t(`oidcIdentityLink.${messages[code] ?? 'failed'}`))
     closeConfirmation()
     void query.refetch()
   } finally {
-    input.currentPassword = ''
+    if (input.currentPassword !== undefined) input.currentPassword = ''
   }
 }
 </script>

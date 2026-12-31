@@ -4,6 +4,10 @@
 
 [本人解绑 OIDC 身份](scope-v0.101.0.md)只有未冻结文档草案，准确基线为 `f9574ab553250cacc03ffa720c3301e8326d815c`。建议仅面向具有可用本地后备入口的本人，保留其他身份、资源与组来源，成功后全部设备重新登录。c9 独立复核通过 R1–R3／P2，发现恢复重试迟到 P1。本轮改为服务端 pending／completed prepare／execute，过期和清理记录不复活，同 ID 回执不再次撤销 Session，并保持 32 KiB wire／4096 decoded、跨卸载门禁与全结果零登录 Cookie。修订尚待独立复核，PR #522/#523 集成后须重核基线。没有本版功能实现、测试门禁、目标 CI、合并、发布或部署证据，历史验收缺口不回填。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
 
+## 当前实施（2026-12-31，v0.100.0）
+
+[纯 OIDC 账号追加绑定](../product/scope-v0.100.0.md)从 master `9448ee34e351b45505f9dc633abc5b9cc8a8febd` 独立推进。没有本地密码且已有外部身份的账号，可凭近期正常 OIDC 登录生成的准确 Session，在登录后 5 分钟内完成另一个提供商的身份绑定。本地密码账号继续证明当前密码。新流程不要求上游 IdP 强制再次输入凭据，不创建账号、合并身份或变更权限。解绑与替换继续独立规划。本版不依赖进行中的 v0.99.0 CSV 工作树，尚未发布或部署。实现与验证阶段分别见[范围](../product/scope-v0.100.0.md)、[设计](../specs/2026-12-30-v0.100.0-pure-oidc-identity-linking-design.md)、[计划](../implementation/v0.100.0-plan.md)、[任务](../implementation/v0.100.0-tasks.md)与[验收](../implementation/v0.100.0-acceptance.md)。
+
 ## 本分支集成状态（2026-12-31）
 
 [PR #518](https://github.com/TomyJans/MoeURL/pull/518) 的准确候选 `a089db76b10761e77a277e0f78412756039d7831` 在 [CI 52785615584](https://github.com/TomyJans/MoeURL/actions/runs/52785615584) attempt 2 全部 11 项成功，单次实际 `--workers=4` E2E 为 586/586，已正常 squash 合并为 `f4ae34450e6fabae14f51c937ef22ac7c783af6d`。其 parent `c53b04401937dc359083bcd0b008b7b1f60e1f33` 为 PR #520 的 vue-i18n 11.7.1 更新，本分支保留该依赖及锁文件。Recover 修复 `cb77ca8d41dcc3465a9b4c3302f985c8d5f962fa` 已有效 GPG 签名推送，CodeRabbit 对该准确 head 完成审查且无新增 finding。本次普通合并后的准确候选须重新取得 CI 与审查，记录建立时的 [master push CI 52893383721](https://github.com/TomyJans/MoeURL/actions/runs/52893383721) 仍在运行。旧 master 的失败、各候选与本地证据保留原归属，详见[维护记录](../implementation/master-oidc-e2e-navigation-maintenance.md)和下方版本记录。未发布或部署。
@@ -17,6 +21,7 @@
 [规格](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)、[计划](../implementation/v0.99.0-plan.md)、[任务](../implementation/v0.99.0-tasks.md)和[验收](../implementation/v0.99.0-acceptance.md)分别记录合同、执行和证据。
 
 ## OIDC 导航维护合并前快照（2026-12-30）
+
 
 PR #517 已正常 squash 合入 master `52e3e935`。准确候选 CI 为 11/11 jobs、实际 4 workers E2E 586/586。准确合并后 CI 为 10/11 jobs、E2E 585/586，唯一失败在既有 v0.96 同账号 Session 更换期间的 OIDC 导航测试，QR 没有失败。维护分支已调整三场景的点击导航等待和路由清理，保留原业务断言。同步机制探针和静态检查通过，准确应用 E2E 与最终候选交付门禁继续按新 PR 留证。完整边界见[维护记录](../implementation/master-oidc-e2e-navigation-maintenance.md)。以下版本段落保留各自记录时的快照。未发布部署。
 
