@@ -99,6 +99,8 @@ func (h *IdentityLinkHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		result = "not_allowed"
 	case errors.Is(err, auth.ErrInvalidSession):
 		result = "session_expired"
+	case errors.Is(err, ErrOIDCReauthenticationRequired):
+		result = "reauthentication_required"
 	case errors.Is(err, ErrLoginFailed), errors.Is(err, auth.ErrLoginRateLimited), errors.Is(err, ErrProviderNotFound), errors.Is(err, ErrRuntimeUnavailable), errors.Is(err, ErrSecretUnavailable):
 		result = "failed"
 	default:
@@ -154,7 +156,7 @@ func decodeIdentityLinkStart(w http.ResponseWriter, r *http.Request) (string, er
 			return "", ErrInvalidInput
 		}
 	}
-	if token, err = decoder.Token(); err != nil || token != json.Delim('}') || !seen || password == "" || len(password) > 4096 {
+	if token, err = decoder.Token(); err != nil || token != json.Delim('}') || (seen && password == "") || len(password) > 4096 {
 		return "", ErrInvalidInput
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
@@ -176,6 +178,8 @@ func (h *IdentityLinkHandler) writeError(w http.ResponseWriter, r *http.Request,
 		code, message = auth.CodeLoginRateLimited, "Temporarily unavailable"
 	case errors.Is(err, auth.ErrPasswordUnavailable):
 		code, message = 110105, "Local password unavailable"
+	case errors.Is(err, ErrOIDCReauthenticationRequired):
+		code, message = 340108, "Recent OIDC authentication required"
 	case errors.Is(err, ErrProviderNotFound):
 		code, message = CodeProviderNotFound, "Provider unavailable"
 	case errors.Is(err, ErrRuntimeUnavailable), errors.Is(err, ErrSecretUnavailable):

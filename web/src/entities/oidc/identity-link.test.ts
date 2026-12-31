@@ -10,16 +10,16 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('OIDC identity linking API', () => {
   it('reads strict directory with one expected identity header', async () => {
-    vi.mocked(apiGet).mockResolvedValue(envelope({ canLink: true, providers: [provider] }))
-    await expect(getOIDCIdentities(user)).resolves.toEqual({ canLink: true, providers: [provider] })
+    vi.mocked(apiGet).mockResolvedValue(envelope({ canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] }))
+    await expect(getOIDCIdentities(user)).resolves.toEqual({ canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] })
     expect(apiGet).toHaveBeenLastCalledWith('/account/oidc/identities', { 'X-MoeURL-Expected-User-ID': user })
   })
   it.each([
-    { canLink: true, providers: [provider], subject: 'private' },
-    { canLink: true, providers: [{ ...provider, email: 'private' }] },
-    { canLink: true, providers: [provider, provider] },
-    { canLink: true, providers: [{ ...provider, key: '../bad' }] },
-    { canLink: true, providers: [{ ...provider, available: 'true' }] },
+    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider], subject: 'private' },
+    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, email: 'private' }] },
+    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider, provider] },
+    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, key: '../bad' }] },
+    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, available: 'true' }] },
     { providers: [] },
   ])('rejects malformed or private directory fields %#', async data => {
     vi.mocked(apiGet).mockResolvedValue(envelope(data))

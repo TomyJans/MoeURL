@@ -32,6 +32,12 @@ export const { port: e2ePort, host: e2eHost, oidcPort: e2eOIDCPort } = current
 export const e2eAdminUsername = process.env.MOEURL_E2E_ADMIN_USERNAME ?? 'admin'
 export const e2eAdminPassword = process.env.MOEURL_E2E_ADMIN_PASSWORD ?? 'admin-password'
 
+/** Interprets the same local fallback flag values as the Playwright configuration. */
+export function shouldSkipDockerCompose(envValue = process.env.MOEURL_E2E_SKIP_DOCKER): boolean {
+  const normalized = envValue?.trim().toLowerCase()
+  return normalized === '1' || normalized === 'true'
+}
+
 /** Parses the isolated test provider port without accepting partial or ambiguous numeric values. */
 export function parseE2EOIDCPort(value: string | undefined): string {
   const raw = value ?? '19000'

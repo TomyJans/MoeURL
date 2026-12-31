@@ -3,7 +3,8 @@ import { randomBytes } from 'node:crypto'
 import { resolve } from 'node:path'
 import { chromium, defineConfig, devices } from '@playwright/test'
 
-import { e2eEnvironments, e2eHost } from './e2e/support'
+import { e2eEnvironments, e2eHost, shouldSkipDockerCompose } from './e2e/support'
+export { shouldSkipDockerCompose } from './e2e/support'
 import { loadBuildSource } from './scripts/build-version.mjs'
 
 type BrowserChannel = 'chrome' | 'msedge'
@@ -25,12 +26,6 @@ const browserUse = {
   ...devices['Desktop Chrome'],
   channel: browserChannel,
   locale: 'zh-CN',
-}
-
-/** Interprets the opt-out flag used by local E2E environments with an existing backend. */
-export function shouldSkipDockerCompose(envValue = process.env.MOEURL_E2E_SKIP_DOCKER): boolean {
-  const normalized = envValue?.trim().toLowerCase()
-  return normalized === '1' || normalized === 'true'
 }
 
 /** Resolves a project name reserved for destructive, isolated E2E Compose cleanup. */

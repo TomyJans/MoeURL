@@ -72,7 +72,7 @@ func TestIdentityLinkHandlerDirectoryFraming(t *testing.T) {
 			require.Equal(t, tc.code, body.Code)
 			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 			if tc.code == 0 {
-				require.Len(t, body.Data, 2)
+				require.Len(t, body.Data, 4)
 				var providers []map[string]any
 				require.NoError(t, json.Unmarshal(body.Data["providers"], &providers))
 				require.Len(t, providers[0], 4)
@@ -85,7 +85,7 @@ func TestIdentityLinkHandlerErrorsAreSanitized(t *testing.T) {
 		err          error
 		status, code int
 	}{
-		{ErrInvalidInput, 200, 100001}, {auth.ErrInvalidPasswordInput, 200, 100001}, {ErrPermissionDenied, 200, 120001}, {auth.ErrInvalidSession, 401, 110101}, {auth.ErrInvalidCredentials, 200, 110101}, {auth.ErrLoginRateLimited, 200, 110103}, {auth.ErrPasswordUnavailable, 200, 110105}, {ErrProviderNotFound, 200, 340101}, {ErrRuntimeUnavailable, 200, 340104}, {ErrSecretUnavailable, 200, 340104}, {ErrIdentityLinkConflict, 200, 340106}, {ErrIdentityNotAllowed, 200, 340107}, {errors.New("SENSITIVE secret subject email upstream"), 500, 900000},
+		{ErrInvalidInput, 200, 100001}, {auth.ErrInvalidPasswordInput, 200, 100001}, {ErrPermissionDenied, 200, 120001}, {auth.ErrInvalidSession, 401, 110101}, {auth.ErrInvalidCredentials, 200, 110101}, {auth.ErrLoginRateLimited, 200, 110103}, {auth.ErrPasswordUnavailable, 200, 110105}, {ErrProviderNotFound, 200, 340101}, {ErrRuntimeUnavailable, 200, 340104}, {ErrSecretUnavailable, 200, 340104}, {ErrIdentityLinkConflict, 200, 340106}, {ErrIdentityNotAllowed, 200, 340107}, {ErrOIDCReauthenticationRequired, 200, 340108}, {errors.New("SENSITIVE secret subject email upstream"), 500, 900000},
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			var logs bytes.Buffer
@@ -114,7 +114,7 @@ func TestIdentityLinkHandlerCallbackResultsAndCookieIsolation(t *testing.T) {
 	for _, tc := range []struct {
 		err    error
 		result string
-	}{{nil, "linked"}, {ErrIdentityLinkConflict, "conflict"}, {ErrIdentityNotAllowed, "not_allowed"}, {auth.ErrPasswordUnavailable, "not_allowed"}, {auth.ErrInvalidSession, "session_expired"}, {ErrLoginFailed, "failed"}} {
+	}{{nil, "linked"}, {ErrIdentityLinkConflict, "conflict"}, {ErrIdentityNotAllowed, "not_allowed"}, {auth.ErrPasswordUnavailable, "not_allowed"}, {auth.ErrInvalidSession, "session_expired"}, {ErrLoginFailed, "failed"}, {ErrOIDCReauthenticationRequired, "reauthentication_required"}} {
 		h := NewIdentityLinkHandler(identityLinkPortReply{tc.err}, false, nil)
 		r := withProviderKey(httptest.NewRequest("GET", "/?state=private-state&code=private-code&returnTo=https://evil.example", nil), "company")
 		w := httptest.NewRecorder()

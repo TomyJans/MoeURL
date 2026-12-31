@@ -176,9 +176,70 @@ func TestIdentityLinkDirectoryAndPrerequisites(t *testing.T) {
 	require.False(t, list.Providers[0].Available)
 }
 
+func TestIdentityLinkPureOIDCRequiresRecentSessionAndExistingIdentity(t *testing.T) {
+	f := newIdentityLinkFixture(t)
+	_, err := f.pool.Exec(t.Context(), `update app_user set password_hash=null where id=$1`, f.userID)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `insert into external_identity(provider_id,subject,user_id,created_at,last_login_at) select id,'existing-subject',$1,clock_timestamp(),clock_timestamp() from oidc_provider where key='company'`, f.userID)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `insert into oidc_provider (id,key,display_name,issuer_url,client_id,client_secret_ciphertext,authorization_endpoint,token_endpoint,jwks_uri,allowed_email_domains,enabled,created_at,updated_at) select gen_random_uuid(),'second','Second',issuer_url,client_id,client_secret_ciphertext,authorization_endpoint,token_endpoint,jwks_uri,allowed_email_domains,true,clock_timestamp(),clock_timestamp() from oidc_provider where key='company'`)
+	require.NoError(t, err)
+	var secondID uuid.UUID
+	require.NoError(t, f.pool.QueryRow(t.Context(), `select id from oidc_provider where key='second'`).Scan(&secondID))
+	secondSecret, err := f.service.secrets.Seal(providerSecretPurpose, secondID.String(), []byte("client-secret"))
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `update oidc_provider set client_secret_ciphertext=$2 where id=$1`, secondID, secondSecret)
+	require.NoError(t, err)
+
+	list, err := f.service.List(t.Context(), f.sessionID, f.userID)
+	require.NoError(t, err)
+	require.True(t, list.CanLink)
+	require.False(t, list.ReauthenticationRequired)
+
+	start, err := f.service.Start(t.Context(), f.sessionID, f.userID, "second", "")
+	require.NoError(t, err)
+	f.protocol.claims.Nonce = f.protocol.nonce
+	require.NoError(t, f.service.Callback(t.Context(), f.sessionID, "second", "code", f.protocol.state, start.BrowserBinding))
+	require.Equal(t, 2, f.count(t, "external_identity"))
+	require.Equal(t, 1, f.count(t, "audit_log"))
+}
+
+func TestIdentityLinkPureOIDCRejectsExpiredFutureAndUnlinkedSession(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sql  string
+		link bool
+	}{
+		{name: "expired", sql: `update session set created_at=clock_timestamp()-interval '5 minutes 1 microsecond' where id=$1`, link: true},
+		{name: "future", sql: `update session set created_at=clock_timestamp()+interval '1 hour' where id=$1`, link: true},
+		{name: "no existing identity", link: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newIdentityLinkFixture(t)
+			_, err := f.pool.Exec(t.Context(), `update app_user set password_hash=null where id=$1`, f.userID)
+			require.NoError(t, err)
+			if tc.link {
+				_, err = f.pool.Exec(t.Context(), `insert into external_identity(provider_id,subject,user_id,created_at,last_login_at) select id,'existing-subject',$1,clock_timestamp(),clock_timestamp() from oidc_provider where key='company'`, f.userID)
+				require.NoError(t, err)
+			}
+			if tc.sql != "" {
+				_, err = f.pool.Exec(t.Context(), tc.sql, f.sessionID)
+				require.NoError(t, err)
+			}
+			list, err := f.service.List(t.Context(), f.sessionID, f.userID)
+			require.NoError(t, err)
+			require.Equal(t, tc.link, list.CanLink)
+			require.Equal(t, tc.link, list.ReauthenticationRequired)
+			_, err = f.service.Start(t.Context(), f.sessionID, f.userID, "company", "")
+			require.ErrorIs(t, err, ErrOIDCReauthenticationRequired)
+			require.Zero(t, f.count(t, "oidc_identity_link_attempt"))
+		})
+	}
+}
+
 // The handler must reject ambiguous framing and expose only the two public fields.
 func TestIdentityLinkHandlerStrictStart(t *testing.T) {
-	for _, raw := range []string{`{}`, `null`, `[]`, `{"currentPassword":null}`, `{"currentPassword":1}`, `{"currentPassword":""}`, `{"currentPassword":"x","extra":1}`, `{"currentPassword":"x","currentPassword":"x"}`, `{"currentPassword":"x"}{}`, `{"currentPassword":"\ud800"}`, `{"currentPassword":"` + strings.Repeat("x", 8192) + `"}`} {
+	for _, raw := range []string{`null`, `[]`, `{"currentPassword":null}`, `{"currentPassword":1}`, `{"currentPassword":""}`, `{"currentPassword":"x","extra":1}`, `{"currentPassword":"x","currentPassword":"x"}`, `{"currentPassword":"x"}{}`, `{"currentPassword":"\ud800"}`, `{"currentPassword":"` + strings.Repeat("x", 8192) + `"}`} {
 		t.Run(raw[:min(len(raw), 50)], func(t *testing.T) {
 			h := NewIdentityLinkHandler(nil, true, nil)
 			r := httptest.NewRequest("POST", "/", strings.NewReader(raw))
