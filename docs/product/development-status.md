@@ -1,11 +1,11 @@
 # 开发进度与能力清单
 
-> v0.101 合同已在 ee3e0b4a 独立审查通过，无阻塞 P1／P2；owner-scoped lookup 属于非阻塞补订。当前分支已正常合入 #522 对应 master `fb05812f6e877fc38febb211498dcb082fa3665d`，集成后 DTO、调用图与锁序重核正在进行。#523 UI 核对独立保留，不是 R1 准备前置。以下既有段落保留历史快照，未取得本版功能、本地门禁或 CI 证据。
+> 统一开发进度、已实现能力与验证缺口以 本页 为入口。v0.101 合同已独立复核通过并冻结；R1 原子登录提交源码切片已实现，本轮本地仅完成 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言尚未在 PostgreSQL 执行，完整版本验收未完成。本轮整合输入 PR #524 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`；整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593；本轮修订候选的完整目标 CI、合并、发布和部署仍未验证。下方旧状态均为对应记录时点的历史快照。
 
 
-## v0.101.0 设计准备（2026-12-31，未冻结）
+## v0.101.0 当前实施与验证缺口（2026-12-31）
 
-[本人解绑 OIDC 身份](scope-v0.101.0.md)只有未冻结文档草案，准确基线为 `f9574ab553250cacc03ffa720c3301e8326d815c`。建议仅面向具有可用本地后备入口的本人，保留其他身份、资源与组来源，成功后全部设备重新登录。c9 独立复核通过 R1–R3／P2，发现恢复重试迟到 P1。本轮改为服务端 pending／completed prepare／execute，过期和清理记录不复活，同 ID 回执不再次撤销 Session，并保持 32 KiB wire／4096 decoded、跨卸载门禁与全结果零登录 Cookie。修订尚待独立复核，PR #522/#523 集成后须重核基线。没有本版功能实现、测试门禁、目标 CI、合并、发布或部署证据，历史验收缺口不回填。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
+[本人解绑 OIDC 身份](scope-v0.101.0.md)合同已由 ee3e0b4a 独立复核通过并冻结。PR #522 已集成，R1 唯一 `CommitLogin` 原子登录提交切片已实现。本轮本地在 Go 1.26.12 下仅完成非数据库轻量及包编译验证，准确命令和边界见[验收第 10 节](../implementation/v0.101.0-acceptance.md#10-r1-源码切片与本地证据边界)。解绑事务、恢复 API／记录表、前端和 E2E 尚未实现，新增 Provider 等待断言的 PostgreSQL 执行及整版验收未完成。PR #524 原 head `8f22906b072a1902dcb1a38ec739624e0e93c4f4` 的 CodeRabbit 有 6 项 actionable findings；本轮整合输入远端 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`，其 CI attempt 2 已全部 11 项成功，本轮新增修订仍须取得新候选 CI。目标 CI、合并、发布或部署不据此宣称完成。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
 
 ## 当前实施（2026-12-31，v0.100.0）
 

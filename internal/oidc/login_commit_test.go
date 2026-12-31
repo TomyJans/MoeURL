@@ -256,7 +256,15 @@ func TestOIDCLoginUnlinkCommitsBeforeLogin(t *testing.T) {
 	defer ticker.Stop()
 	for {
 		var waiting bool
-		if err := pool.QueryRow(deadline, "select exists(select 1 from pg_stat_activity where datname=current_database() and $1=any(pg_blocking_pids(pid)))", tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
+		if err := pool.QueryRow(deadline, `select exists(
+			select 1 from pg_stat_activity
+			where datname=current_database()
+			  and $1=any(pg_blocking_pids(pid))
+			  and wait_event_type='Lock'
+			  and position('-- name: GetEnabledOIDCProviderForUpdateByKey :one' in query) = 1
+			  and position('from oidc_provider' in lower(query)) > 0
+			  and position('for update' in lower(query)) > 0
+		)`, tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting {
@@ -266,7 +274,7 @@ func TestOIDCLoginUnlinkCommitsBeforeLogin(t *testing.T) {
 		case err := <-result:
 			t.Fatalf("login returned before unlink released lock: %v", err)
 		case <-deadline.Done():
-			t.Fatal("login never waited for unlink Provider lock")
+			t.Fatal("login never waited on the GetEnabledOIDCProviderForUpdateByKey Provider row lock")
 		case <-ticker.C:
 		}
 	}

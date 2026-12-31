@@ -1,11 +1,11 @@
 # MoeURL 文档中心
 
-> v0.101 合同已在 ee3e0b4a 独立审查通过，无阻塞 P1／P2；owner-scoped lookup 属于非阻塞补订。当前分支已正常合入 #522 对应 master `fb05812f6e877fc38febb211498dcb082fa3665d`，集成后 DTO、调用图与锁序重核正在进行。#523 UI 核对独立保留，不是 R1 准备前置。以下既有段落保留历史快照，未取得本版功能、本地门禁或 CI 证据。
+> 统一开发进度、已实现能力与验证缺口以 [开发进度](product/development-status.md) 为入口。v0.101 合同已独立复核通过并冻结；R1 原子登录提交源码切片已实现，本轮本地仅完成 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言尚未在 PostgreSQL 执行，完整版本验收未完成。本轮整合输入 PR #524 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`；整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593；本轮修订候选的完整目标 CI、合并、发布和部署仍未验证。下方旧状态均为对应记录时点的历史快照。
 
 
-## v0.101.0 设计准备（2026-12-31，未冻结）
+## v0.101.0 当前实施（2026-12-31）
 
-[本地密码账号自助解绑 OIDC 身份](product/scope-v0.101.0.md)仅建立文档草案，基于准确 master `f9574ab553250cacc03ffa720c3301e8326d815c`。建议要求当前本地登录启用、本人证明当前密码，单次删除一个身份及其自动组来源，并原子撤销本人全部 Session。c9 独立复核通过 R1–R3／P2，发现迟到恢复请求 P1。本轮改为持久 prepare／execute，pending 首次完成撤销全部 Session 并写 completed，同 ID 回执不再次撤销，过期或清理 ID 永不重建。另保留 P2 32 KiB wire／4096 decoded、同 owner 与跨卸载 unknown 边界。修订尚待再次独立复核。PR #522/#523 正常集成后须重核准确基线与版本占用，再审查冻结。当前没有功能实现或本版门禁证据，历史缺口保留原记录。
+[本人解绑 OIDC 身份](product/scope-v0.101.0.md)的合同已由 ee3e0b4a 独立复核通过并冻结。PR #522 已集成，R1 唯一 `CommitLogin` 原子登录提交切片已实现。本轮本地轻量测试与包编译证据仅适用于 Go 1.26.12，新增 Provider 等待断言尚未在 PostgreSQL 执行。本人解绑 HTTP／数据库事务、恢复 API 与记录表、前端和 E2E 尚未实现，v0.101 整版未验收。CodeRabbit 对准确 head `8f22906b072a1902dcb1a38ec739624e0e93c4f4` 有 6 项 actionable findings；本轮整合输入 PR head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`，其中包含独立 coverage 修复，其 CI attempt 2 已全部 11 项成功，本轮新增修订仍须取得新候选 CI。本文入口状态以开发进度与验收记录为准。
 
 [规格](specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)、[技术设计](superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)、[计划](implementation/v0.101.0-plan.md)、[任务](implementation/v0.101.0-tasks.md)和[验收](implementation/v0.101.0-acceptance.md)分别记录建议、比较、步骤和实际证据。下方既有段落保留各自历史快照。
 

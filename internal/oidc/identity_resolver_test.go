@@ -453,6 +453,23 @@ func TestFirstLoginAllowedRejectsMalformedAddresses(t *testing.T) {
 	}
 }
 
+// TestExternalUsernamePreservesProviderNamespace verifies stable pseudonymous names and provider separation.
+func TestExternalUsernamePreservesProviderNamespace(t *testing.T) {
+	const subject = "stable-subject"
+	got := externalUsername("company", subject)
+	if got != externalUsername("company", subject) || !strings.HasPrefix(got, "oidc-company-") || len(got) != len("oidc-company-")+20 {
+		t.Fatalf("unexpected stable username %q", got)
+	}
+	if strings.Contains(got, subject) || got == externalUsername("other", subject) || got == externalUsername("company", "another-subject") {
+		t.Fatal("external username lost subject privacy or namespace separation")
+	}
+	for _, r := range strings.TrimPrefix(got, "oidc-company-") {
+		if (r < 'a' || r > 'z') && (r < '2' || r > '7') {
+			t.Fatalf("username suffix contains non-base32 character %q", r)
+		}
+	}
+}
+
 // TestExternalNicknameUsesSafeFallbacksAndRuneBounds verifies claim presentation never exceeds the user schema.
 func TestExternalNicknameUsesSafeFallbacksAndRuneBounds(t *testing.T) {
 	for _, test := range []struct {
