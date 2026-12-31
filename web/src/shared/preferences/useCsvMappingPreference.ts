@@ -46,12 +46,10 @@ export function useCsvMappingPreference() {
         : failure instanceof ApiClientError && failure.code === 100001 ? 'invalid' : writing ? 'unknown' : 'read'
     if (error.value === 'forbidden') {
       retire()
-      // The GET is guarded as well, so an auth recovery started by A cannot replace B.
-      void client.fetchQuery({ queryKey: ['auth', 'me'], staleTime: 0, retry: false, queryFn: async () => {
-        const value = await me()
-        if (!alive || !identity.isCurrent(context.scope) || !coordinator.isCurrent(context, identity.scope.value)) throw new Error('Preference identity retired')
-        return value
-      } }).catch(() => undefined)
+      // Publish only a successful current-identity refresh, independently of this component.
+      void me().then(value => {
+        if (identity.isCurrent(context.scope) && coordinator.isCurrent(context, identity.scope.value)) client.setQueryData(['auth', 'me'], value)
+      }).catch(() => undefined)
     }
   }
   /** GET updates a current snapshot without releasing any unresolved server write. */

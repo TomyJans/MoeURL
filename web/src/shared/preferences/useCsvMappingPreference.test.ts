@@ -1,6 +1,7 @@
 import { cleanup, render, waitFor } from '@testing-library/vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { defineComponent } from 'vue'
+import { setImmediate } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createDeferred } from '@/test/deferred'
 import { revokeAccountIdentity } from './useAccountPreferences'
@@ -27,6 +28,32 @@ it('keeps queries explicit, caches only the owner snapshot, and never applies a 
   expect(client.getQueryData(state.queryKey.value)).toEqual(preference)
   expect(state.proposal.value).toBeNull()
   expect(state.queryKey.value.slice(0, 3)).toEqual(['user', 'csv-mapping-preference', actor.id])
+})
+it('publishes a successful same-identity auth refresh after the requesting component unmounts', async () => {
+  const refreshing = createDeferred<Response>(), entered = createDeferred<void>()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me')) { entered.resolve(); return refreshing.promise }
+    return response(null, 120001)
+  }))
+  const { state, client, unmount } = mount(), loginRedirect = vi.fn()
+  const unsubscribe = client.getQueryCache().subscribe(event => { if (event.query.queryKey[0] === 'auth' && event.query.state.status === 'error') loginRedirect('/login') })
+  await state.read(); await entered.promise; unmount()
+  refreshing.resolve(response({ user: { ...actor, nickname: 'refreshed after unmount' } }))
+  await waitFor(() => expect(client.getQueryData<{ user: typeof actor }>(['auth', 'me'])?.user.nickname).toBe('refreshed after unmount'))
+  expect(client.getQueryState(['auth', 'me'])?.status).toBe('success')
+  expect(loginRedirect).not.toHaveBeenCalled(); unsubscribe()
+})
+it('keeps a failed local auth refresh out of the shared auth query state', async () => {
+  const refreshing = createDeferred<Response>(), entered = createDeferred<void>()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me')) { entered.resolve(); return refreshing.promise }
+    return response(null, 120001)
+  }))
+  const { state, client } = mount()
+  await state.read(); await entered.promise
+  refreshing.reject(new Error('auth refresh offline')); await setImmediate()
+  expect(client.getQueryState(['auth', 'me'])?.status).toBe('success')
+  expect(client.getQueryData(['auth', 'me'])).toEqual({ user: actor })
 })
 it.each(['inFlight', 'unknown'] as const)('preserves %s across local retirement, disposal and reconstruction with no extra writes', async phase => {
   const deferred = createDeferred<Response>()
@@ -245,7 +272,9 @@ it('isolates an auth recovery response after another account has become current'
   await state.read(); await entered.promise
   client.setQueryData(['auth', 'me'], { user: { ...actor, id: 'B' } })
   delayed.resolve(response({ user: actor }))
-  await waitFor(() => expect(client.getQueryState(['auth', 'me'])?.fetchStatus).toBe('idle'))
+  await setImmediate()
+  expect(client.getQueryState(['auth', 'me'])?.fetchStatus).toBe('idle')
+  expect(client.getQueryState(['auth', 'me'])?.status).toBe('success')
   expect(client.getQueryData<{ user: typeof actor }>(['auth', 'me'])?.user.id).toBe('B')
 })
 it('checks advanced structural grants, including a direct consumer call after base revocation', () => {
