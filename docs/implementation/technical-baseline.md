@@ -1280,4 +1280,4 @@ Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HT
 
 ## v0.100.0 账号绑定契约
 
-本人 OIDC 目录保留 `canLink` 和 providers，追加严格布尔 `requiresPassword`、`reauthenticationRequired`。已有身份且无本地密码的账号可用近期正常 OIDC 登录证明，过窗保留目录并禁用新增操作。开始接口接受严格空对象 `{}` 作为无密码请求，密码账号仍由后端原密码服务执行最终证明；显式空字符串和未知字段拒绝。需要近期登录时，开始接口使用 HTTP 200／业务码 `340108`。callback 只有在目标 Provider 的授权尝试仍有效、但准确原始 Session 已超过五分钟时，才固定返回 `/profile?oidcLinkResult=reauthentication_required`；尝试自身过期、缺少 code 或其他无效回调按普通失败处理，均不携带协议材料。数据库年龄必须大于当前时间减五分钟且不在未来，开始和 callback 都复核，既有准确 Session 锁顺序保留，无 migration、权限或部署配置变化。
+本人 OIDC 目录保留 `canLink` 和 providers，追加严格布尔 `requiresPassword`、`reauthenticationRequired`。已有身份且无本地密码的账号可用近期正常 OIDC 登录证明，过窗保留目录并禁用新增操作。开始接口接受严格空对象 `{}` 作为无密码请求，密码账号仍由后端原密码服务执行最终证明；显式空字符串和未知字段拒绝。需要近期登录时，开始接口使用 HTTP 200／业务码 `340108`。callback 消费并验证有效 attempt、code、目标 Provider 版本、协议材料和 subject 等必要条件后，才进入账号与准确 Session 资格复核。此阶段若准确原始 Session 已超过五分钟、账号新增本地密码或账号不再有既有外部身份，固定返回 `/profile?oidcLinkResult=reauthentication_required`。attempt 自身过期、缺少 code、目标 Provider 变化或其他必要回调检查失败则按普通失败处理；attempt 过期优先于 Session 资格复核。各结果均不携带协议材料。数据库年龄必须大于当前时间减五分钟且不在未来，开始和 callback 都复核，既有准确 Session 锁顺序保留，无 migration、权限或部署配置变化。
