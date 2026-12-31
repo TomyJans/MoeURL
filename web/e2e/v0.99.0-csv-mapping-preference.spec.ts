@@ -59,7 +59,9 @@ test.use({ serviceWorkers: 'block', actionTimeout: 15_000 })
 
 for (const language of ['zh-CN', 'en'] as const) for (const width of [1280, 390] as const) {
   test('v0.99.0 ' + language + ' ' + width + 'px persists explicit mapping, isolates owners, detects tab conflicts and creates all fields', async ({ scenario }, info) => {
-    test.setTimeout(180_000)
+    // Mobile Vuetify menus require real touch interactions. Under the full four-worker suite,
+    // the eight-column review flow can consume most of the desktop budget before creation.
+    test.setTimeout(width === 390 ? 300_000 : 180_000)
     const { page, peer, other, context, owner } = scenario, english = language === 'en'
     const nonce = randomBytes(5).toString('hex'), slug = 'preset99' + nonce, targetUrl = 'https://example.com/preset99/' + nonce
     const headers = ['Tags', 'Mode', 'URL', 'Code', 'Deadline', 'Cap', 'Title', 'Countdown']
