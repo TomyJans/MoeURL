@@ -128,7 +128,7 @@ github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:401.16,403.3
 
 # net/mail has already accepted and normalized a complete mailbox above, so
 # the separator guard is defensive for parser-contract changes.
-github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:184.35,186.3
+github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:191.35,193.3
 # The typed ID-token claim decode succeeded immediately before this optional
 # raw-claim decode. A second decode failure is a defensive library-contract
 # path with no independent application input.
