@@ -19,7 +19,7 @@
     "test:e2e": "playwright test",
     "test:e2e-compose": "node --test scripts/e2e-compose-start.runtime.mjs",
     "test:e2e-routing": "node --test scripts/e2e-worker-routing.runtime.mjs",
-    "test:e2e-diagnostics": "node --test scripts/e2e-menu-action-diagnostics.runtime.mjs",
+    "test:e2e-diagnostics": "node --test scripts/e2e-menu-action-diagnostics.runtime.mjs && node --test scripts/e2e-select-action-diagnostics.runtime.mjs",
     "test:e2e-cleanup": "node --test scripts/e2e-oidc-cleanup.runtime.mjs"
   },
   "dependencies": {

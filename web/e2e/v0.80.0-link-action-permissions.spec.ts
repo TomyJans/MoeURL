@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
+import { waitForMenuActionReady } from './support/menu-action-ready'
 
 interface Link { id: string; slug: string; url: string; targetUrl: string; status: string }
 interface Group { key: string; updatedAt: string; permissions: string[] }
@@ -142,7 +143,9 @@ for (const language of ['zh-CN', 'en']) for (const width of [1280, 320]) for (co
           expect(result.code).toBe(0); expect(result.data.items.find(item => item.id === link.id)?.status).toBe(status)
         }
         await dismissFeedback(page); await expect(page.getByRole('menu')).toBeHidden(); await more.click()
-        await page.getByRole('menuitem', { name: en ? 'Access settings' : '访问配置', exact: true }).click()
+        const settingsItem = page.getByRole('menuitem', { name: en ? 'Access settings' : '访问配置', exact: true })
+        await waitForMenuActionReady(settingsItem)
+        await settingsItem.click()
         const settings = page.getByRole('dialog'), target = 'https://example.com/updated-' + keyword
         await settings.getByRole('textbox', { name: en ? 'Target URL' : '目标链接', exact: true }).fill(target)
         const password = settings.getByLabel(en ? 'New access password' : '新访问密码', { exact: true }), newPassword = 'replacement-' + keyword

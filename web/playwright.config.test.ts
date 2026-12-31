@@ -55,6 +55,8 @@ describe('shouldSkipDockerCompose', () => {
   it('skips Docker Compose for local server mode', () => {
     expect(shouldSkipDockerCompose('1')).toBe(true)
     expect(shouldSkipDockerCompose(' TRUE ')).toBe(true)
+    expect(shouldSkipDockerCompose('true')).toBe(true)
+    expect(shouldSkipDockerCompose(' True ')).toBe(true)
   })
 
   it('does not skip Docker Compose for other values', () => {
