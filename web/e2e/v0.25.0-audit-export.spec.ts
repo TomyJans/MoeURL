@@ -6,7 +6,7 @@ import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import type { AuditFilters, AuditResult } from '../src/entities/insights/model'
 import type { ShortLink } from '../src/entities/short-link/model'
 import type { UserSummary } from '../src/entities/user/api'
-import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
+import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow, shouldSkipDockerCompose } from './support'
 
 interface Observation { created: { url: string; type: string; size: number }[]; revoked: string[] }
 interface Scenario { manager: Page; admin: Page; owner: Page; ownerId: string; adminId: string; username: string; password: string; link: ShortLink; logs: AuditResult }
@@ -120,6 +120,7 @@ const test = base.extend<{ scenario: Scenario }>({
   }, { timeout: 45_000 }],
 })
 test.use({ serviceWorkers: 'block', actionTimeout: 10_000 })
+test.skip(shouldSkipDockerCompose(), 'Audit export fixtures require an owned E2E Compose database and sequence.')
 
 /** Observes, but does not replace, native Blob creation, URL revocation or file saving. */
 async function observeDownloads(page: Page) {

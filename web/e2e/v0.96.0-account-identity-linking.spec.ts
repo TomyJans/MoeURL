@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test as base } from '@playwright/test'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
-import { e2eAdminPassword, e2eAdminUsername, e2eHost, e2eOIDCPort, expectNoHorizontalOverflow } from './support'
+import { e2eAdminPassword, e2eAdminUsername, e2eHost, e2eOIDCPort, expectNoHorizontalOverflow, shouldSkipDockerCompose } from './support'
 
 interface Account { id: string; username: string; nickname: string; group: string; supplementalGroups?: string[] }
 interface Provider { id: string; key: string; displayName: string; issuerUrl: string; clientId: string; allowedEmailDomains: string[]; enabled: boolean; updatedAt: string; callbackUrl: string; linkCallbackUrl: string; groupMapping: { enabled: boolean; claimName: string; mappings: Array<{ externalValue: string; groupKey: string }> } }
@@ -335,7 +335,7 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
   })
 
   test.describe(`pure OIDC account must log in again after the window ${locale} ${width}`, () => {
-    test.skip(process.env.MOEURL_E2E_SKIP_DOCKER === '1', 'This session-expiration fixture requires the owned Compose database.')
+    test.skip(shouldSkipDockerCompose(), 'This session-expiration fixture requires the owned Compose database.')
     test(`rejects an expired OIDC session`, async ({ page, scenario }, info) => {
       const existing = await scenario.provider(), target = await scenario.provider()
       await page.setViewportSize({ width, height: 900 })
