@@ -77,6 +77,11 @@ func TestBatchNoteAppendPreservesOldTextAndReplaysReceipt(t *testing.T) {
 	var requestHash []byte
 	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from audit_log where actor_id=$1 and changed_fields=array['note']`, owner.ID).Scan(&auditCount))
 	require.Equal(t, 3, auditCount)
+	for _, item := range input.Items {
+		var matching int
+		require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from audit_log where actor_id=$1 and resource_type='short_link' and resource_id=$2 and action='update' and changed_fields=array['note']`, owner.ID, item.ID).Scan(&matching))
+		require.Equal(t, 1, matching)
+	}
 	var auditBody string
 	require.NoError(t, pool.QueryRow(t.Context(), `select jsonb_agg(to_jsonb(a) - 'actor_id' - 'resource_id')::text from audit_log a`).Scan(&auditBody))
 	// UUID metadata can contain note substrings. All remaining audit fields must exclude note content.
