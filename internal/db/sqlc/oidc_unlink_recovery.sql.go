@@ -128,6 +128,31 @@ func (q *Queries) GetOIDCUnlinkRecoveryCookieOwner(ctx context.Context, sessionI
 	return user_id, err
 }
 
+const getOIDCUnlinkRecoveryUserState = `-- name: GetOIDCUnlinkRecoveryUserState :one
+select app_user.status, app_user.deleted_at, app_user.builtin, user_group.key as group_key
+from app_user join user_group on user_group.id = app_user.group_id
+where app_user.id = $1::uuid
+`
+
+type GetOIDCUnlinkRecoveryUserStateRow struct {
+	Status    string             `json:"status"`
+	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+	Builtin   bool               `json:"builtin"`
+	GroupKey  string             `json:"group_key"`
+}
+
+func (q *Queries) GetOIDCUnlinkRecoveryUserState(ctx context.Context, userID pgtype.UUID) (GetOIDCUnlinkRecoveryUserStateRow, error) {
+	row := q.db.QueryRow(ctx, getOIDCUnlinkRecoveryUserState, userID)
+	var i GetOIDCUnlinkRecoveryUserStateRow
+	err := row.Scan(
+		&i.Status,
+		&i.DeletedAt,
+		&i.Builtin,
+		&i.GroupKey,
+	)
+	return i, err
+}
+
 const lockOIDCUnlinkRecoveryCookie = `-- name: LockOIDCUnlinkRecoveryCookie :one
 select id, revoked_at, expires_at from session
 where id = $1::text and user_id = $2::uuid
@@ -153,31 +178,14 @@ func (q *Queries) LockOIDCUnlinkRecoveryCookie(ctx context.Context, arg LockOIDC
 }
 
 const lockOIDCUnlinkRecoveryUser = `-- name: LockOIDCUnlinkRecoveryUser :one
-select app_user.status, app_user.deleted_at, app_user.builtin, user_group.key as group_key
-from app_user join user_group on user_group.id = app_user.group_id
-where app_user.id = $1::uuid
-    and app_user.builtin = false
-    and user_group.key <> 'guest'
-for update of app_user
+select id from app_user where id = $1::uuid for update
 `
 
-type LockOIDCUnlinkRecoveryUserRow struct {
-	Status    string             `json:"status"`
-	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
-	Builtin   bool               `json:"builtin"`
-	GroupKey  string             `json:"group_key"`
-}
-
-func (q *Queries) LockOIDCUnlinkRecoveryUser(ctx context.Context, userID pgtype.UUID) (LockOIDCUnlinkRecoveryUserRow, error) {
+func (q *Queries) LockOIDCUnlinkRecoveryUser(ctx context.Context, userID pgtype.UUID) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, lockOIDCUnlinkRecoveryUser, userID)
-	var i LockOIDCUnlinkRecoveryUserRow
-	err := row.Scan(
-		&i.Status,
-		&i.DeletedAt,
-		&i.Builtin,
-		&i.GroupKey,
-	)
-	return i, err
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockOwnerOIDCUnlinkRecovery = `-- name: LockOwnerOIDCUnlinkRecovery :one
