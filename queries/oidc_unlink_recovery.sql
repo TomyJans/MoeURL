@@ -5,6 +5,8 @@ select user_id from session where id = sqlc.arg(session_id)::text;
 select app_user.status, app_user.deleted_at, app_user.builtin, user_group.key as group_key
 from app_user join user_group on user_group.id = app_user.group_id
 where app_user.id = sqlc.arg(user_id)::uuid
+    and app_user.builtin = false
+    and user_group.key <> 'guest'
 for update of app_user;
 
 -- name: LockOIDCUnlinkRecoveryCookie :one

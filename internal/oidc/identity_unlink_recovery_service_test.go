@@ -73,6 +73,34 @@ func TestIdentityUnlinkRecoveryExpiredCookieOnlyReadsCompletedReceipt(t *testing
 	require.ErrorIs(t, err, auth.ErrInvalidSession)
 }
 
+func TestIdentityUnlinkRecoveryRejectsBuiltinOwner(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `update app_user set builtin=true where id=$1`, userID)
+	require.NoError(t, err)
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.ErrorIs(t, err, auth.ErrInvalidSession)
+	require.False(t, completed)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+}
+
+func TestIdentityUnlinkRecoveryRejectsGuestOwner(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	var guestGroup uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(), `insert into user_group(id,key,name,permissions,builtin,created_at,updated_at) values($1,'guest','Guest','[]',true,clock_timestamp(),clock_timestamp()) returning id`, uuid.New()).Scan(&guestGroup))
+	_, err = pool.Exec(t.Context(), `update app_user set group_id=$2 where id=$1`, userID, guestGroup)
+	require.NoError(t, err)
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.ErrorIs(t, err, auth.ErrInvalidSession)
+	require.False(t, completed)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+}
+
 func TestIdentityUnlinkRecoveryRevokedCookieRequiresPreRevocationPending(t *testing.T) {
 	pool, service, userID, cookie := recoveryFixture(t)
 	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)

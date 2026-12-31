@@ -156,6 +156,8 @@ const lockOIDCUnlinkRecoveryUser = `-- name: LockOIDCUnlinkRecoveryUser :one
 select app_user.status, app_user.deleted_at, app_user.builtin, user_group.key as group_key
 from app_user join user_group on user_group.id = app_user.group_id
 where app_user.id = $1::uuid
+    and app_user.builtin = false
+    and user_group.key <> 'guest'
 for update of app_user
 `
 

@@ -149,10 +149,14 @@ func (s *IdentityUnlinkRecoveryService) ExecuteRecovery(ctx context.Context, ses
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	q := sqlc.New(tx)
-	if _, err := q.LockOIDCUnlinkRecoveryUser(ctx, owner); errors.Is(err, pgx.ErrNoRows) {
+	user, err := q.LockOIDCUnlinkRecoveryUser(ctx, owner)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, auth.ErrInvalidSession
 	} else if err != nil {
 		return false, err
+	}
+	if user.Builtin || user.GroupKey == "guest" {
+		return false, auth.ErrInvalidSession
 	}
 	cookie, err := q.LockOIDCUnlinkRecoveryCookie(ctx, sqlc.LockOIDCUnlinkRecoveryCookieParams{SessionID: sessionID, UserID: owner})
 	if errors.Is(err, pgx.ErrNoRows) {
