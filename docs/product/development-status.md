@@ -2,7 +2,7 @@
 
 ## v0.101.0 设计准备（2026-12-31，未冻结）
 
-[本人解绑 OIDC 身份](scope-v0.101.0.md)只有未冻结文档草案，准确基线为 `f9574ab553250cacc03ffa720c3301e8326d815c`。建议仅面向具有可用本地后备入口的本人，保留其他身份、资源与组来源，成功后全部设备重新登录。首轮独立审查要求 P1／P2 修订，本轮收敛唯一事务内 CommitLogin、Cookie owner＋expected 全 Session 恢复成功屏障、32 KiB wire／4096 decoded 和跨卸载共享凭据门禁，unlink／recover 全结果不写登录 Cookie。修订尚待独立复核，PR #522/#523 集成后须重核基线。没有本版功能实现、测试门禁、目标 CI、合并、发布或部署证据，历史验收缺口不回填。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
+[本人解绑 OIDC 身份](scope-v0.101.0.md)只有未冻结文档草案，准确基线为 `f9574ab553250cacc03ffa720c3301e8326d815c`。建议仅面向具有可用本地后备入口的本人，保留其他身份、资源与组来源，成功后全部设备重新登录。c9 独立复核通过 R1–R3／P2，发现恢复重试迟到 P1。本轮改为服务端 pending／completed prepare／execute，过期和清理记录不复活，同 ID 回执不再次撤销 Session，并保持 32 KiB wire／4096 decoded、跨卸载门禁与全结果零登录 Cookie。修订尚待独立复核，PR #522/#523 集成后须重核基线。没有本版功能实现、测试门禁、目标 CI、合并、发布或部署证据，历史验收缺口不回填。当前进度见[任务](../implementation/v0.101.0-tasks.md)与[验收](../implementation/v0.101.0-acceptance.md)。下方记录保留原快照。
 
 ## 本分支集成状态（2026-12-31）
 

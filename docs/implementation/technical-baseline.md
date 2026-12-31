@@ -2,7 +2,7 @@
 
 ## v0.101.0 拟议契约（2026-12-31，未冻结）
 
-[本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)建议在既有目录增加顶层 `canUnlink`，新增 `POST /api/v1/account/oidc/{providerKey}/unlink`，只接收当前密码并沿用准确本人 header、严格 JSON、统一业务码与 no-store。建议要求真实本地登录策略启用，并原子删除目标身份、清理该来源自动组、撤销本人全部 Session 和记录审计。本轮按首轮审查修订 32 KiB wire／4096 decoded，唯一 CommitLogin 原子提交，以及 strict 空 JSON 的 POST /api/v1/account/oidc/unlink/recover。恢复仅按 Cookie owner＋单值规范 expected user，在 user→exact Cookie Session 重读后撤 owner 全部 Session，允许 revoked Cookie 及 disabled／soft-deleted owner 但不复活账号，拒绝或 unknown 不称排空。unlink／recover 所有响应不写登录 Cookie，独立同源／CSRF／no-store 路由组，恢复不挂 active-session 中间件，成功回执后才能重登读目录。修订独立复核及在途 PR 集成核对完成前均未冻结。本轮仅修改文档，没有新增运行时 API、SQL、migration、依赖或测试结果。下方既有基线保持原归属。
+[本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)建议在既有目录增加顶层 `canUnlink`，新增 `POST /api/v1/account/oidc/{providerKey}/unlink`，只接收当前密码并沿用准确本人 header、严格 JSON、统一业务码与 no-store。建议要求真实本地登录策略启用，并原子删除目标身份、清理该来源自动组、撤销本人全部 Session 和记录审计。首轮复核后保留 32 KiB wire／4096 decoded 及唯一 CommitLogin 原子提交。本轮 P1 改为 `POST /api/v1/account/oidc/unlink/recovery/prepare` 与 `/execute` 两步，使用 pending／completed 持久记录，缺记录绝不重建，completed 同 ID 仅返原回执。恢复按 Cookie owner、expected user 和记录 owner 在用户→准确 Cookie Session→记录锁序验证，pending 获锁后以数据库时钟再判过期，首次执行原子撤全部 Session 与标记完成。允许 revoked Cookie 及 disabled／soft-deleted owner 但不复活账号；过期、清理和 unknown 均须保守关闭，所有 unlink／恢复结果不写登录 Cookie，使用独立同源／CSRF／no-store 路由组且不挂 active-session 中间件。本轮仍仅修改文档，migration 生命周期和并发均未验证，修订独立复核及在途 PR 集成核对完成前未冻结。下方既有基线保持原归属。
 
 ## v0.99.0 CSV 映射预设合同
 
