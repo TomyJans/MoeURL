@@ -826,4 +826,4 @@ Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HT
 
 ## v0.100.0 近期 OIDC 登录证明
 
-无本地密码且已有外部身份的账号，使用正常 OIDC 登录生成的准确 Session 作为五分钟内追加身份的证明。该时间窗口仅适用于纯 OIDC 证明；本地密码账号仍通过当前密码证明，不受五分钟 Session 时限影响。纯 OIDC 起始与 callback 均检查同一个原 Session 的数据库创建时间，事务内先锁账号、再锁准确 Session，之后重查数据库时间和既有身份。起始时使用独立 verifier 加密 purpose 标识证明类型，callback 保留成功解封的类型并拒绝凭据种类变化。attempt 过期优先按普通失败处理，必要协议检查通过后，subject 不允许映射为 `not_allowed`，被撤销或无效 Session 映射为 `session_expired`；仍有效的纯 OIDC Session 超窗或账号凭据／既有身份条件改变才映射为 `reauthentication_required`。非空未知密码哈希不获得无密码路径。该能力不要求 IdP 强制再次交互，不新增 schema 或依赖。
+无本地密码且已有外部身份的账号，使用正常 OIDC 登录生成的准确 Session 作为五分钟内追加身份的证明。该时间窗口仅适用于纯 OIDC 证明；本地密码账号仍通过当前密码证明，不受五分钟 Session 时限影响。纯 OIDC 起始与 callback 均检查同一个原 Session 的数据库创建时间，事务内先锁账号、再锁准确 Session，之后重查数据库时间和既有身份。起始时使用独立 verifier 加密 purpose 标识证明类型，callback 保留成功解封的类型并拒绝凭据种类变化。attempt 过期优先按普通失败处理，必要协议检查通过后，subject 不允许映射为 `not_allowed`。`lockActor` 先核对账号凭据类型，再锁准确 Session。凭据仍符合纯 OIDC 且 Session 被撤销或无效时映射为 `session_expired`，账号新增本地密码会先映射为 `reauthentication_required`；仍有效的纯 OIDC Session 超窗或既有身份条件改变也映射为该重新认证标记。非空未知密码哈希不获得无密码路径。该能力不要求 IdP 强制再次交互，不新增 schema 或依赖。
