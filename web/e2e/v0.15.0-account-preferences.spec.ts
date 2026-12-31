@@ -248,7 +248,10 @@ async function signOut(page: Page) {
 /** Selects a real Vuetify option through its accessible combobox. */
 async function selectAccountOption(page: Page, label: RegExp, option: string) {
   await page.getByTestId('account-preferences-form').getByRole('combobox', { name: label }).press('Enter')
-  await page.getByRole('option', { name: option, exact: true }).click()
+  // Focus the target first so Playwright calculates the click point afterward.
+  const choice = page.getByRole('option', { name: option, exact: true })
+  await choice.focus()
+  await choice.click()
 }
 
 /** Checks the real combobox values without depending on Vuetify's internal selection markup. */
