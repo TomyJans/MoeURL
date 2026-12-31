@@ -7,6 +7,10 @@ import { batchCreateShortLinks, batchCreateShortLinksWithTitles, batchCreateShor
 import { ApiClientError } from '@/shared/api/client'
 import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 import { getBulkWriteCoordinator, type BulkWriteOperation } from '@/shared/preferences/csvMappingCoordinator'
+import { useCsvMappingPreference } from '@/shared/preferences/useCsvMappingPreference'
+import type { CsvMappingConfig } from '@/entities/user/csv-mapping-preference'
+import { mappingToPreference, preferenceToMapping } from './csv-mapping-preference-adapter'
+import type { CsvHeaderSelection } from './csv-header-aliases'
 import { BULK_CSV_MAX_BYTES, parseBulkCreateImportCsvDetailed, type BulkCreateCsvIssue, type DetailedImportResult } from '@/entities/short-link/bulk-create-csv'
 import { inspectBulkCreateCsvMapping, parseBulkCreateMappedCsv, type MappedImport } from '@/entities/short-link/bulk-create-csv-mapping'
 import { batchCreateShortLinksWithExpirations, type BulkCreateExpirationItem, type BulkCreateExpirationsInput } from '@/entities/short-link/bulk-create'
@@ -18,6 +22,9 @@ export function useBulkCreate() {
   const client = useQueryClient()
   const identity = useAccountIdentity()
   const coordinator = getBulkWriteCoordinator(client)
+  const mappingPreference = useCsvMappingPreference()
+  const mappingRevision = ref(0)
+  const mappingReplacement = shallowRef<CsvHeaderSelection | null>(null)
   let creationOperation: BulkWriteOperation | null = null
   const auth = useQuery({ queryKey: ['auth', 'me'], queryFn: me, retry: false, staleTime: Infinity })
   const { t } = useI18n()
@@ -37,6 +44,32 @@ export function useBulkCreate() {
   const mappingTarget = ref<number | null>(null), mappingTitle = ref<number | null>(null), mappingTags = ref<number | null>(null)
   const mappingCustomSlug = ref<number | null>(null), mappingRedirectMode = ref<number | null>(null), mappingExpiration = ref<number | null>(null)
   const mappingVisitLimit = ref<number | null>(null), mappingCountdown = ref<number | null>(null)
+  /** Retires approvals synchronously even when an explicit control event writes the same value. */
+  function mappingIntent() { mappingRevision.value++; mappingPreference.retire() }
+  watch([mappingTarget, mappingTitle, mappingTags, mappingCustomSlug, mappingRedirectMode, mappingExpiration, mappingVisitLimit, mappingCountdown], mappingIntent, { flush: 'sync' })
+  const sharedOperation = mappingPreference.operation
+  // The public getter refs preserve dependency tracking and the original operation identity.
+  const mappingOperationStatus = computed(() => mappingPreference.operation.value?.status ?? null)
+  const mappingRecoveryStatus = computed(() => mappingPreference.recovery.value?.status ?? null)
+  const createBlocked = computed(() => sharedOperation.value?.kind === 'preset' || mappingRecoveryStatus.value === 'inFlight')
+  function getMappingRevision() { return mappingRevision.value }
+  function currentMappingConfig() {
+    return mappingToPreference(mappingHeaders.value?.length ?? 0, { target: mappingTarget.value, title: mappingTitle.value, tags: mappingTags.value,
+      customSlug: mappingCustomSlug.value, redirectMode: mappingRedirectMode.value, expiration: mappingExpiration.value,
+      visitLimit: mappingVisitLimit.value, countdown: mappingCountdown.value })
+  }
+  /** Rechecks the live file and local revision immediately before a complete synchronous replacement. */
+  function replaceMapping(config: CsvMappingConfig, revision: number) {
+    if (revision !== mappingRevision.value || !mappingSource.value || !opened.value || snapshot.value || pending.value || unknown.value || reading.value
+      || !isCurrent(generation, scope) || config.columnCount !== mappingSource.value.headers.length || !mappingPreference.canUseConfig(config)) return false
+    const mapping = preferenceToMapping(config)
+    mappingIntent()
+    mappingTarget.value = mapping.target; mappingTitle.value = mapping.title; mappingTags.value = mapping.tags
+    mappingCustomSlug.value = mapping.customSlug; mappingRedirectMode.value = mapping.redirectMode; mappingExpiration.value = mapping.expiration
+    mappingVisitLimit.value = mapping.visitLimit; mappingCountdown.value = mapping.countdown
+    mappingReplacement.value = mapping
+    return true
+  }
   let generation = 0, alive = true, scope = identity.scope.value
   let fileSequence = 0, draftRevision = 0, metadataEpoch = 0, customSlugEpoch = 0, intermediateEpoch = 0, confirmationEpoch = 0, expirationEpoch = 0, visitLimitEpoch = 0
   watch(draft, () => { draftRevision++; fileSequence++; reading.value = false; clearMapping() }, { flush: 'sync' })
@@ -111,8 +144,11 @@ export function useBulkCreate() {
     unknown.value = false; closing.value = false; errorKey.value = ''; fileIssue.value = null; fileSequence++; reading.value = false
     clearMapping(); creationOperation = null
   }
+  let mappingAuthority = coordinator.context(identity.scope.value)
   const unsubscribe = client.getQueryCache().subscribe(event => {
     if (event.query.queryKey[0] !== 'auth' || event.query.queryKey[1] !== 'me') return
+    const currentAuthority = coordinator.context(identity.scope.value)
+    if (currentAuthority.scope !== mappingAuthority.scope || currentAuthority.authority !== mappingAuthority.authority) { mappingAuthority = currentAuthority; mappingIntent() }
     if (!identity.isCurrent(scope) || !canUseNow()) reset()
     if (!canTitleNow()) {
       metadataEpoch++
@@ -180,6 +216,7 @@ export function useBulkCreate() {
   }
   /** Drops only the local mapping, leaving the prior manual or structured draft untouched. */
   function clearMapping() {
+    mappingIntent(); mappingReplacement.value = null
     mappingSource.value = null; mappingTarget.value = null; mappingTitle.value = null; mappingTags.value = null
     mappingCustomSlug.value = null; mappingRedirectMode.value = null; mappingExpiration.value = null; mappingVisitLimit.value = null; mappingCountdown.value = null
   }
@@ -198,6 +235,7 @@ export function useBulkCreate() {
   }
   /** Applies only current explicit choices; a refusal never replaces the previous draft. */
   function applyMapping() {
+    mappingIntent()
     const source = mappingSource.value
     if (!source || !opened.value || snapshot.value || pending.value || unknown.value || reading.value || !isCurrent(generation, scope)) return
     const parsed = parseBulkCreateMappedCsv(source.text, {
@@ -222,6 +260,7 @@ export function useBulkCreate() {
   function isCurrent(token: number, candidate: typeof scope) { return alive && token === generation && identity.isCurrent(candidate) && canUseNow() }
   /** Binds local file reads to both authority and the latest explicit draft intent. */
   async function importFile(file: File | undefined, mode: 'standard' | 'mapped' = 'standard') {
+    mappingIntent()
     if (!file || !opened.value || snapshot.value || pending.value || unknown.value || !isCurrent(generation, scope)) return
     const token = generation, candidate = scope, sequence = ++fileSequence, revision = draftRevision, titleEpoch = metadataEpoch, slugEpoch = customSlugEpoch, intermediateReadEpoch = intermediateEpoch, confirmationReadEpoch = confirmationEpoch, expirationReadEpoch = expirationEpoch, visitLimitReadEpoch = visitLimitEpoch
     const current = () => isCurrent(token, candidate) && sequence === fileSequence && revision === draftRevision
@@ -309,5 +348,5 @@ export function useBulkCreate() {
   }
   window.addEventListener('beforeunload', beforeUnload)
   onBeforeUnmount(() => { alive = false; generation++; clearMapping(); unsubscribe(); window.removeEventListener('beforeunload', beforeUnload) })
-  return { allowed, opened, draft, importedItems, importedMode, previewItems, snapshot, snapshotMode, pending, unknown, closing, errorKey, csvIssue, reading, mappingHeaders, mappingTarget, mappingTitle, mappingTags, mappingCustomSlug, mappingRedirectMode, mappingExpiration, mappingVisitLimit, mappingCountdown, mappingTitleAllowed, mappingTagsAllowed, mappingAdvancedAllowed, applyMapping, cancelMapping, importFile, clearImport, begin, preview, edit, submit, close, cancelClose, discard }
+  return { allowed, opened, draft, importedItems, importedMode, previewItems, snapshot, snapshotMode, pending, unknown, closing, errorKey, csvIssue, reading, mappingHeaders, mappingTarget, mappingTitle, mappingTags, mappingCustomSlug, mappingRedirectMode, mappingExpiration, mappingVisitLimit, mappingCountdown, mappingTitleAllowed, mappingTagsAllowed, mappingAdvancedAllowed, mappingPreference, mappingRevision, mappingReplacement, mappingIntent, getMappingRevision, currentMappingConfig, replaceMapping, createBlocked, mappingOperationStatus, mappingRecoveryStatus, applyMapping, cancelMapping, importFile, clearImport, begin, preview, edit, submit, close, cancelClose, discard }
 }

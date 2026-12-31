@@ -2,7 +2,7 @@
 
 ## v0.99.0 CSV 映射预设合同
 
-Task 1 正式设计已独立审查并以 `3b82ba73` 本地提交，Task 2 已实现后端并进入验证与独立复审。GET /api/v1/user/csv-mapping-preference 与 POST /api/v1/user/csv-mapping-preference/update 请求使用必填单值 X-MoeURL-Expected-User-ID，POST 严格 config/expectedUpdatedAt，正文上限 8192 字节。统一 envelope 的 data 为 {preference:{config,updatedAt}}，所有响应 no-store。配置只含 schemaVersion=1、columnCount 1–8 和八个固定索引，target 必填、范围内且唯一，拒未知／重复／缺键及非 JSON 整数字面量。
+Task 1 正式设计已独立审查并以 `3b82ba73` 本地提交，Task 2 后端已实现，Task 3 客户端与共享协调器及 Task 4 映射界面整合已实现。GET /api/v1/user/csv-mapping-preference 与 POST /api/v1/user/csv-mapping-preference/update 请求使用必填单值 X-MoeURL-Expected-User-ID，POST 严格 config/expectedUpdatedAt，正文上限 8192 字节。统一 envelope 的 data 为 {preference:{config,updatedAt}}，所有响应 no-store。配置只含 schemaVersion=1、columnCount 1–8 和八个固定索引，target 必填、范围内且唯一，拒未知／重复／缺键及非 JSON 整数字面量。预设恢复使用显式 POST /api/v1/user/csv-mapping-preference/recover，普通 GET 不释放 unknown 阻塞。Node 26.3.0 下 331 项定向测试、类型及变更文件 lint 通过，完整浏览器与整版门禁仍待。
 
 已新增 migration 00054_user_csv_mapping_preference.sql 和独立 typed 表，使用完整精度 CAS、清除保留版本行、当前同值 no-op、陈旧同值冲突。GET 先本人 FOR SHARE，POST 先本人 FOR UPDATE，再完整 UUID 排序组 resolver，最后预设行。事务 5 秒，变化与固定 user/update 审计同事务。SQLC v1.30.0 由同版本缓存官方源码入口生成，43 个生成文件第二轮逐文件 bytes/SHA256 核验零漂移。Down 丢失预设数据，真实 PostgreSQL 的 Up/Down/Up 已通过。
 

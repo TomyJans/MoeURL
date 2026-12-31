@@ -4,33 +4,33 @@
     <p>{{ t('bulkCreate.csvMappingIgnored') }}</p>
     <v-btn class="bulk-csv-mapping__match" variant="tonal" @click="matchHeaders">{{ t('bulkCreate.csvMappingMatch') }}</v-btn>
     <p v-if="matchedCount !== null" role="status">{{ matchedCount ? t('bulkCreate.csvMappingMatched', { count: matchedCount }) : t('bulkCreate.csvMappingNoMatch') }}</p>
-    <v-select :model-value="selectionValue('target', target)" :items="optionalColumns('csvMappingChoose')" :placeholder="t('bulkCreate.csvMappingChoose')" persistent-placeholder :label="t('bulkCreate.csvMappingUrl')" variant="outlined" @update:model-value="rememberSelection('target', $event); emit('update:target', $event === '' ? null : Number($event))" />
-    <v-select :model-value="selectionValue('title', title)" :items="optionalColumns('csvMappingNoTitle')" :placeholder="t('bulkCreate.csvMappingNoTitle')" persistent-placeholder :label="t('bulkCreate.csvMappingTitleColumn')" :disabled="!titleAllowed" variant="outlined" @update:model-value="rememberSelection('title', $event); emit('update:title', $event === '' ? null : Number($event))" />
-    <v-select :model-value="selectionValue('tags', tags)" :items="optionalColumns('csvMappingNoTags')" :placeholder="t('bulkCreate.csvMappingNoTags')" persistent-placeholder :label="t('bulkCreate.csvMappingTagsColumn')" :disabled="!tagsAllowed" variant="outlined" @update:model-value="rememberSelection('tags', $event); emit('update:tags', $event === '' ? null : Number($event))" />
+    <v-select :model-value="selectionValue('target', target)" :items="optionalColumns('csvMappingChoose')" :placeholder="t('bulkCreate.csvMappingChoose')" persistent-placeholder :label="t('bulkCreate.csvMappingUrl')" variant="outlined" @update:model-value="emit('intent'); rememberSelection('target', $event); emit('update:target', $event === '' ? null : Number($event))" />
+    <v-select :model-value="selectionValue('title', title)" :items="optionalColumns('csvMappingNoTitle')" :placeholder="t('bulkCreate.csvMappingNoTitle')" persistent-placeholder :label="t('bulkCreate.csvMappingTitleColumn')" :disabled="!titleAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('title', $event); emit('update:title', $event === '' ? null : Number($event))" />
+    <v-select :model-value="selectionValue('tags', tags)" :items="optionalColumns('csvMappingNoTags')" :placeholder="t('bulkCreate.csvMappingNoTags')" persistent-placeholder :label="t('bulkCreate.csvMappingTagsColumn')" :disabled="!tagsAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('tags', $event); emit('update:tags', $event === '' ? null : Number($event))" />
     <p v-if="!titleAllowed">{{ t('bulkCreate.csvMappingTitleDenied') }}</p>
     <p>{{ t('bulkCreate.csvMappingTagsHelp') }}</p>
     <details class="bulk-csv-mapping__advanced">
       <summary>{{ t('bulkCreate.csvMappingAdvancedTitle') }}</summary>
       <p>{{ t('bulkCreate.csvMappingAdvancedHelp') }}</p>
-      <v-select :model-value="selectionValue('customSlug', customSlug)" :items="optionalColumns('csvMappingNoCustomSlug')" :placeholder="t('bulkCreate.csvMappingNoCustomSlug')" persistent-placeholder :label="t('bulkCreate.csvMappingCustomSlugColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="rememberSelection('customSlug', $event); emit('update:customSlug', $event === '' ? null : Number($event))" />
-      <v-select :model-value="selectionValue('redirectMode', redirectMode)" :items="optionalColumns('csvMappingNoRedirectMode')" :placeholder="t('bulkCreate.csvMappingNoRedirectMode')" persistent-placeholder :label="t('bulkCreate.csvMappingRedirectModeColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="rememberSelection('redirectMode', $event); emit('update:redirectMode', $event === '' ? null : Number($event))" />
-      <v-select :model-value="selectionValue('expiration', expiration)" :items="optionalColumns('csvMappingNoExpiration')" :placeholder="t('bulkCreate.csvMappingNoExpiration')" persistent-placeholder :label="t('bulkCreate.csvMappingExpirationColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="rememberSelection('expiration', $event); emit('update:expiration', $event === '' ? null : Number($event))" />
-      <v-select :model-value="selectionValue('visitLimit', visitLimit)" :items="optionalColumns('csvMappingNoVisitLimit')" :placeholder="t('bulkCreate.csvMappingNoVisitLimit')" persistent-placeholder :label="t('bulkCreate.csvMappingVisitLimitColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="rememberSelection('visitLimit', $event); emit('update:visitLimit', $event === '' ? null : Number($event))" />
-      <v-select :model-value="selectionValue('countdown', countdown)" :items="optionalColumns('csvMappingNoCountdown')" :placeholder="t('bulkCreate.csvMappingNoCountdown')" persistent-placeholder :label="t('bulkCreate.csvMappingCountdownColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="rememberSelection('countdown', $event); emit('update:countdown', $event === '' ? null : Number($event))" />
+      <v-select :model-value="selectionValue('customSlug', customSlug)" :items="optionalColumns('csvMappingNoCustomSlug')" :placeholder="t('bulkCreate.csvMappingNoCustomSlug')" persistent-placeholder :label="t('bulkCreate.csvMappingCustomSlugColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('customSlug', $event); emit('update:customSlug', $event === '' ? null : Number($event))" />
+      <v-select :model-value="selectionValue('redirectMode', redirectMode)" :items="optionalColumns('csvMappingNoRedirectMode')" :placeholder="t('bulkCreate.csvMappingNoRedirectMode')" persistent-placeholder :label="t('bulkCreate.csvMappingRedirectModeColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('redirectMode', $event); emit('update:redirectMode', $event === '' ? null : Number($event))" />
+      <v-select :model-value="selectionValue('expiration', expiration)" :items="optionalColumns('csvMappingNoExpiration')" :placeholder="t('bulkCreate.csvMappingNoExpiration')" persistent-placeholder :label="t('bulkCreate.csvMappingExpirationColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('expiration', $event); emit('update:expiration', $event === '' ? null : Number($event))" />
+      <v-select :model-value="selectionValue('visitLimit', visitLimit)" :items="optionalColumns('csvMappingNoVisitLimit')" :placeholder="t('bulkCreate.csvMappingNoVisitLimit')" persistent-placeholder :label="t('bulkCreate.csvMappingVisitLimitColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('visitLimit', $event); emit('update:visitLimit', $event === '' ? null : Number($event))" />
+      <v-select :model-value="selectionValue('countdown', countdown)" :items="optionalColumns('csvMappingNoCountdown')" :placeholder="t('bulkCreate.csvMappingNoCountdown')" persistent-placeholder :label="t('bulkCreate.csvMappingCountdownColumn')" :disabled="!advancedAllowed" variant="outlined" @update:model-value="emit('intent'); rememberSelection('countdown', $event); emit('update:countdown', $event === '' ? null : Number($event))" />
       <p v-if="!advancedAllowed">{{ t('bulkCreate.csvMappingAdvancedDenied') }}</p>
     </details>
     <div class="bulk-csv-mapping__actions">
-      <v-btn data-testid="bulk-create-mapping-cancel" variant="text" @click="emit('cancel')">{{ t('bulkCreate.csvMappingCancel') }}</v-btn>
-      <v-btn data-testid="bulk-create-mapping-apply" variant="tonal" @click="emit('apply')">{{ t('bulkCreate.csvMappingApply') }}</v-btn>
+      <v-btn data-testid="bulk-create-mapping-cancel" variant="text" @click="emit('intent'); emit('cancel')">{{ t('bulkCreate.csvMappingCancel') }}</v-btn>
+      <v-btn data-testid="bulk-create-mapping-apply" variant="tonal" @click="emit('intent'); emit('apply')">{{ t('bulkCreate.csvMappingApply') }}</v-btn>
     </div>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { matchCsvHeaderAliases, type CsvHeaderField } from './csv-header-aliases'
-const props = defineProps<{ headers: readonly string[]; target: number | null; title: number | null; tags: number | null; customSlug: number | null; redirectMode: number | null; expiration: number | null; visitLimit: number | null; countdown: number | null; titleAllowed: boolean; tagsAllowed: boolean; advancedAllowed: boolean }>()
-const emit = defineEmits<{ 'update:target': [value: number | null]; 'update:title': [value: number | null]; 'update:tags': [value: number | null]; 'update:customSlug': [value: number | null]; 'update:redirectMode': [value: number | null]; 'update:expiration': [value: number | null]; 'update:visitLimit': [value: number | null]; 'update:countdown': [value: number | null]; apply: []; cancel: [] }>()
+import { matchCsvHeaderAliases, type CsvHeaderField, type CsvHeaderSelection } from './csv-header-aliases'
+const props = defineProps<{ headers: readonly string[]; target: number | null; title: number | null; tags: number | null; customSlug: number | null; redirectMode: number | null; expiration: number | null; visitLimit: number | null; countdown: number | null; titleAllowed: boolean; tagsAllowed: boolean; advancedAllowed: boolean; replacement?: CsvHeaderSelection | null }>()
+const emit = defineEmits<{ 'update:target': [value: number | null]; 'update:title': [value: number | null]; 'update:tags': [value: number | null]; 'update:customSlug': [value: number | null]; 'update:redirectMode': [value: number | null]; 'update:expiration': [value: number | null]; 'update:visitLimit': [value: number | null]; 'update:countdown': [value: number | null]; apply: []; cancel: []; intent: [] }>()
 const { t } = useI18n()
 const matchedCount = ref<number | null>(null)
 const excluded = reactive(new Set<CsvHeaderField>())
@@ -44,7 +44,13 @@ function rememberSelection(field: CsvHeaderField, value: unknown) {
 function selectionValue(field: CsvHeaderField, column: number | null) {
   return column === null ? (excluded.has(field) ? '' : null) : String(column)
 }
+watch(() => props.replacement, value => {
+  if (!value) return
+  matchedCount.value = null; excluded.clear()
+  for (const field of Object.keys(value) as CsvHeaderField[]) if (value[field] === null) excluded.add(field)
+}, { flush: 'sync' })
 function matchHeaders() {
+  emit('intent')
   const matches = matchCsvHeaderAliases(props.headers, props, { title: props.titleAllowed, tags: props.tagsAllowed, advanced: props.advancedAllowed }, [...excluded])
   if (matches.target !== undefined) emit('update:target', matches.target)
   if (matches.title !== undefined) emit('update:title', matches.title)

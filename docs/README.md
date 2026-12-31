@@ -2,10 +2,9 @@
 
 ## 当前实施（2026-12-30，v0.99.0）
 
-[单份 CSV 列映射预设](product/scope-v0.99.0.md)正式合同已独立审查通过，并以 `3b82ba73` 本地提交，GPG 超时后按授权仅本次不签名，全局签名配置保持。Task 2 已实现本人严格 GET/POST、独立 typed 表、完整当前权限、CAS/tombstone/no-op 与显式审计，正在完成本地后端验证和独立实施复审。每账号只存一份无名称八字段位置预设。Task 3–5 的客户端、共享协调器、交互、浏览器和整版交付尚未完成，原手动映射和创建协议保持。基线 master CI 的既有 OIDC E2E 故障由独立维护处理，按用户后续授权不再作为本版后端切片的串行前置条件。未取得本版目标 CI、合并或发布部署证据。
+[单份 CSV 列映射预设](scope-v0.99.0.md)正式合同已独立审查通过，并以 `3b82ba73` 本地提交，GPG 超时后按授权仅本次不签名，全局签名配置保持。Task 2 后端严格 GET/POST、独立 typed 表、完整当前权限、CAS/tombstone/no-op 与显式审计已实现。Task 3 客户端、TanStack Query 快照、账号身份轮次隔离和 QueryClient 归属共享协调器已实现，Task 4 已接入八字段映射界面的保存、载入、清除、确认、错误反馈和中英 i18n。当前本地证据为 Node 26.3.0 下 10 个定向 Vitest 文件 331/331 通过、`vue-tsc --noEmit` 通过、变更文件定向 ESLint 通过，以及新 E2E `--list` 成功枚举 5 个场景。Task 5 的真实浏览器、覆盖率、生产构建、全仓门禁、目标 CI、审查、合并和发布仍未完成。预设恢复继续使用显式 `POST /api/v1/user/csv-mapping-preference/recover`，普通 GET 只读，不能释放 unknown 写入阻塞。
 
-[规格](specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)、[计划](implementation/v0.99.0-plan.md)、[任务](implementation/v0.99.0-tasks.md)和[验收](implementation/v0.99.0-acceptance.md)分别记录合同、执行和证据。
-
+[规格](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)、[计划](../implementation/v0.99.0-plan.md)、[任务](../implementation/v0.99.0-tasks.md)和[验收](../implementation/v0.99.0-acceptance.md)分别记录合同、执行和证据。
 ## v0.98.0 正常合并与当前门禁
 
 v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。

@@ -2,7 +2,7 @@
 
 ## v0.99.0 单份 CSV 位置预设设计
 
-在准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1` 上冻结正式合同，Task 1 已独立审查并本地提交。选择本人单份无名称预设，复用八字段本地投影和原 parser，GET 只读快照，显式确认载入只替换控件。Task 2 已新增独立 typed 表，避免与语言／主题偏好共用版本。完整当前账号与排序组锁保证授权快照，实际变化使用 5 秒 WithAuditTx 及固定 csv_mapping_preference 字段审计。严格 DTO 在 handler 拒绝键与数字格式异常，service 再检查完整配置、当前权限与版本。SQLC 使用锁定 v1.30.0 官方缓存源码执行生成，第二轮 43 个生成文件逐项零漂移。后续共享账号协调器独立于查询和组件存活，保存／清除与创建写入同步互斥，当前同账号传输终态后的显式新 GET 恢复预设快照，Task 3–5 尚未实现。原创建 unknown 的同 UUID/payload 重试及显式放弃保持。无新增权限或依赖。细节见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。
+在准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1` 上冻结正式合同，Task 1 已独立审查并本地提交。Task 2 后端已实现，Task 3 客户端和共享协调器、Task 4 八字段映射界面整合已实现并取得定向本地验证。QueryClient 归属协调器跨组件生命周期保存阻塞，保存／清除与创建写入同步互斥，unknown 仅由显式 `POST /api/v1/user/csv-mapping-preference/recover` 进入恢复流程，普通 GET 只读。Node 26.3.0 下 331 项定向测试、类型检查和变更文件 lint 已通过。完整浏览器、coverage、构建、完整门禁、独立复审、CI、合并及发布仍待。无新增权限或依赖。细节见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。
 
 v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。
 
