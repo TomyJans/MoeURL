@@ -203,6 +203,7 @@ describe('redirect-mode batch authority and immutable retries', () => {
     client.setQueryData(['auth', 'me'], { user: { ...actor, permissions: actor.permissions.filter(p => p !== 'short_link:use_' + mode) } })
     expect(state.opened.value).toBe(false); expect(state.importedItems.value).toBeNull(); expect(state.snapshot.value).toBeNull()
     client.setQueryData(['auth', 'me'], { user: actor })
+    if (stage === 'unknown') { state.begin(); expect(state.unknown.value).toBe(true); expect(state.snapshot.value).toEqual(old); state.close(); expect(state.closing.value).toBe(true); state.discard() }
     state.begin(); state.draft.value = 'https://example.com/new'; state.preview()
     const fresh = state.snapshot.value
     if (stage === 'pending unknown') outcome.reject(new Error('late unknown'))
