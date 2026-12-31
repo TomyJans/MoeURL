@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { expect, test as base } from '@playwright/test'
 import type { APIRequestContext, BrowserContext, Locator, Page, TestInfo } from '@playwright/test'
+import { withStageDiagnostics } from './support/stage-diagnostics'
+import type { StageDiagnostics } from './support/stage-diagnostics'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
 
 interface User { id: string; username: string }
@@ -12,6 +14,7 @@ interface Scenario { page: Page; other: Page; peer: Page; context: BrowserContex
 const resource = '/api/v1/user/csv-mapping-preference'
 const password = 'csv-preset-disposable-account-99'
 const touch = new WeakSet<Page>()
+const pageDiagnostics = new WeakMap<Page, StageDiagnostics>()
 const test = base.extend<{ scenario: Scenario }>({
   scenario: [async ({ browser, page: managerPage }, use, info) => {
     const manager = managerPage.request, contexts: BrowserContext[] = [], users: User[] = [], failures: unknown[] = []
@@ -67,53 +70,78 @@ for (const language of ['zh-CN', 'en'] as const) for (const width of [1280, 390]
       const path = new URL(request.url()).pathname
       if (request.method() === 'POST' && (path.startsWith(resource) || path.includes('/short-link/batch-create'))) writes.push({ path, body: request.postDataJSON(), owner: request.headers()['x-moeurl-expected-user-id'] })
     })
-    await open(page); await upload(page, text)
-    await configure(page, headers, Object.values(config.columns), english)
-    await prepare(page, 'save')
-    await expect(page.getByTestId('csv-preset-confirmation')).toBeFocused()
-    await capture(info, 'save-review-' + language + '-' + width, page)
-    const saved = await confirmWrite(page, { config, expectedUpdatedAt: null })
-    expect(await read(context.request, owner.id)).toEqual(saved)
-    expect(await read(other.request, scenario.second.id)).toEqual({ config: null, updatedAt: null })
-    await open(peer); await upload(peer, text)
-    await prepare(peer, 'load'); await activate(peer.getByTestId('csv-preset-confirm'))
-    await expect(peer.getByTestId('bulk-create-preview')).toBeDisabled()
-    await expect(peer.getByTestId('csv-preset-feedback')).toBeFocused()
-    await prepare(peer, 'save')
-    // Both tabs reviewed the same exact version. The second mutation must conflict.
-    await prepare(page, 'clear')
-    const cleared = await confirmWrite(page, { config: null, expectedUpdatedAt: saved.updatedAt })
-    const conflicting = peer.waitForResponse(response => new URL(response.url()).pathname === resource + '/update')
-    await activate(peer.getByTestId('csv-preset-confirm'))
-    expect(await (await conflicting).json()).toMatchObject({ code: 300104 })
-    await expect(peer.getByTestId('csv-preset-feedback')).toContainText(english ? 'Another operation' : '其他操作更新')
-    await expect(peer.getByTestId('bulk-create-csv-mapping').getByRole('combobox').first()).toHaveValue(column(3, 'URL', english))
-    await prepare(page, 'save'); const resaved = await confirmWrite(page, { config, expectedUpdatedAt: cleared.updatedAt })
-    await activate(page.getByTestId('bulk-create-close'))
-    await post(context.request, '/auth/logout', {})
-    await post(context.request, '/auth/login', { username: owner.username, password })
-    await page.reload(); await activate(page.getByTestId('bulk-create-open')); await upload(page, text)
-    const mapping = page.getByTestId('bulk-create-csv-mapping')
-    await expect(mapping.getByRole('combobox').first()).toHaveValue('')
-    expect(await read(context.request, owner.id)).toEqual(resaved)
-    await prepare(page, 'load'); await activate(page.getByTestId('csv-preset-cancel'))
-    await expect(mapping.getByRole('combobox').first()).toHaveValue('')
-    await prepare(page, 'load'); await capture(info, 'load-review-' + language + '-' + width, page)
-    await activate(page.getByTestId('csv-preset-confirm'))
-    await expect(page.getByTestId('bulk-create-preview')).toBeDisabled()
-    await activate(page.getByTestId('bulk-create-mapping-apply')); await activate(page.getByTestId('bulk-create-preview'))
-    const requestId = await page.getByTestId('bulk-create-request-id').innerText()
-    const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/short-link/batch-create-with-countdowns')
-    await activate(page.getByTestId('bulk-create-submit'))
-    expect(await (await created).json()).toMatchObject({ code: 0, data: { requestId, createdCount: 1 } })
-    const persisted = await links(context.request)
-    expect(persisted).toHaveLength(1)
-    expect(persisted[0]).toMatchObject({ slug, targetUrl, title: 'Preset title ' + nonce, tags: ['docs99', '工程'], redirectMode: 'intermediate', maxVisits: 12, intermediateDelaySeconds: 7 })
-    expect(Date.parse(persisted[0]!.expiresAt!)).toBe(Date.parse('2099-01-01T00:00:00Z'))
-    expect(writes.filter(write => write.path === resource + '/update').map(write => write.body)).toEqual([{ config, expectedUpdatedAt: null }, { config: null, expectedUpdatedAt: saved.updatedAt }, { config, expectedUpdatedAt: cleared.updatedAt }])
-    expect(writes.every(write => write.owner === owner.id)).toBe(true)
-    expect(JSON.stringify(writes.filter(write => write.path.startsWith(resource)))).not.toContain(targetUrl)
-    await attach(info, 'persistence-cas-creation-proof', { writes, saved, cleared, resaved, persisted, separateOwnerEmpty: true, tabConflict: 300104 })
+    await withStageDiagnostics([page, peer], info, 'csv-mapping', async diagnostics => {
+      for (const item of [page, peer]) pageDiagnostics.set(item, diagnostics)
+      try {
+        let saved: Preference, cleared: Preference, resaved: Preference
+        await diagnostics.step('open-upload', async () => { await open(page); await upload(page, text) })
+        await diagnostics.step('configure-columns', async () => { await configure(page, headers, Object.values(config.columns), english) })
+        await diagnostics.step('save-review', async () => {
+          await prepare(page, 'save')
+          await expect(page.getByTestId('csv-preset-confirmation')).toBeFocused()
+          await capture(info, 'save-review-' + language + '-' + width, page)
+        })
+        await diagnostics.step('save-and-owner-isolation', async () => {
+          saved = await confirmWrite(page, { config, expectedUpdatedAt: null })
+          expect(await read(context.request, owner.id)).toEqual(saved)
+          expect(await read(other.request, scenario.second.id)).toEqual({ config: null, updatedAt: null })
+        })
+        await diagnostics.step('peer-load', async () => {
+          await open(peer); await upload(peer, text)
+          await prepare(peer, 'load'); await activate(peer.getByTestId('csv-preset-confirm'))
+          await expect(peer.getByTestId('bulk-create-preview')).toBeDisabled()
+          await expect(peer.getByTestId('csv-preset-feedback')).toBeFocused()
+        })
+        await diagnostics.step('tab-conflict', async () => {
+          await prepare(peer, 'save')
+          // Both tabs reviewed the same exact version. The second mutation must conflict.
+          await prepare(page, 'clear')
+          cleared = await confirmWrite(page, { config: null, expectedUpdatedAt: saved.updatedAt })
+          const conflicting = peer.waitForResponse(response => new URL(response.url()).pathname === resource + '/update')
+          await activate(peer.getByTestId('csv-preset-confirm'))
+          expect(await (await conflicting).json()).toMatchObject({ code: 300104 })
+          await expect(peer.getByTestId('csv-preset-feedback')).toContainText(english ? 'Another operation' : '其他操作更新')
+          await expect(peer.getByTestId('bulk-create-csv-mapping').getByRole('combobox').first()).toHaveValue(column(3, 'URL', english))
+        })
+        await diagnostics.step('resave', async () => {
+          await prepare(page, 'save'); resaved = await confirmWrite(page, { config, expectedUpdatedAt: cleared.updatedAt })
+        })
+        await diagnostics.step('relogin-reopen', async () => {
+          await activate(page.getByTestId('bulk-create-close'))
+          await post(context.request, '/auth/logout', {})
+          await post(context.request, '/auth/login', { username: owner.username, password })
+          await page.reload(); await activate(page.getByTestId('bulk-create-open')); await upload(page, text)
+          await expect(page.getByTestId('bulk-create-csv-mapping').getByRole('combobox').first()).toHaveValue('')
+          expect(await read(context.request, owner.id)).toEqual(resaved)
+        })
+        const mapping = page.getByTestId('bulk-create-csv-mapping')
+        await diagnostics.step('load-cancel-review', async () => { await prepare(page, 'load') })
+        await diagnostics.step('load-cancel-action', async () => { await activate(page.getByTestId('csv-preset-cancel')) })
+        await diagnostics.step('load-cancel-assertion', async () => { await expect(mapping.getByRole('combobox').first()).toHaveValue('') })
+        await diagnostics.step('load-confirm-review', async () => { await prepare(page, 'load'); await capture(info, 'load-review-' + language + '-' + width, page) })
+        await diagnostics.step('load-confirm-action', async () => {
+          await activate(page.getByTestId('csv-preset-confirm'))
+          await expect(page.getByTestId('bulk-create-preview')).toBeDisabled()
+        })
+        await diagnostics.step('apply-preview', async () => { await activate(page.getByTestId('bulk-create-mapping-apply')); await activate(page.getByTestId('bulk-create-preview')) })
+        await diagnostics.step('create', async () => {
+          const requestId = await page.getByTestId('bulk-create-request-id').innerText()
+          const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/short-link/batch-create-with-countdowns')
+          await activate(page.getByTestId('bulk-create-submit'))
+          expect(await (await created).json()).toMatchObject({ code: 0, data: { requestId, createdCount: 1 } })
+        })
+        await diagnostics.step('creation-proof', async () => {
+          const persisted = await links(context.request)
+          expect(persisted).toHaveLength(1)
+          expect(persisted[0]).toMatchObject({ slug, targetUrl, title: 'Preset title ' + nonce, tags: ['docs99', '工程'], redirectMode: 'intermediate', maxVisits: 12, intermediateDelaySeconds: 7 })
+          expect(Date.parse(persisted[0]!.expiresAt!)).toBe(Date.parse('2099-01-01T00:00:00Z'))
+          expect(writes.filter(write => write.path === resource + '/update').map(write => write.body)).toEqual([{ config, expectedUpdatedAt: null }, { config: null, expectedUpdatedAt: saved.updatedAt }, { config, expectedUpdatedAt: cleared.updatedAt }])
+          expect(writes.every(write => write.owner === owner.id)).toBe(true)
+          expect(JSON.stringify(writes.filter(write => write.path.startsWith(resource)))).not.toContain(targetUrl)
+          await attach(info, 'persistence-cas-creation-proof', { writes, saved, cleared, resaved, persisted, separateOwnerEmpty: true, tabConflict: 300104 })
+        })
+      } finally { for (const item of [page, peer]) pageDiagnostics.delete(item) }
+    })
   })
 }
 
@@ -160,11 +188,15 @@ async function upload(page: Page, text: string) { await page.getByTestId('bulk-c
 function csv(headers: string[], rows: string[][]) { return [headers, ...rows].map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(',')).join('\r\n') + '\r\n' }
 function column(index: number, header: string, english: boolean) { return english ? 'Column ' + index + ': ' + header : '第 ' + index + ' 列：' + header }
 async function activate(control: Locator) {
-  await control.scrollIntoViewIfNeeded()
+  const diagnostics = pageDiagnostics.get(control.page())
+  const selector = control.toString()
+  const target = (['csv-preset-cancel', 'csv-preset-confirm', 'bulk-create-submit'] as const).find(testId => selector.includes("getByTestId('" + testId + "')")) ?? 'csv-control'
+  const operation = <T>(name: 'scroll' | 'tap' | 'focus' | 'enter', action: () => Promise<T>) => diagnostics ? diagnostics.operation(target, name, action) : action()
+  await operation('scroll', () => control.scrollIntoViewIfNeeded())
   if (touch.has(control.page())) {
-    if (await control.getAttribute('role') === 'combobox') await control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " v-field ")][1]').locator('.v-field__append-inner').tap()
-    else await control.tap()
-  } else { await control.focus(); await control.press('Enter') }
+    if (await control.getAttribute('role') === 'combobox') await operation('tap', () => control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " v-field ")][1]').locator('.v-field__append-inner').tap())
+    else await operation('tap', () => control.tap())
+  } else { await operation('focus', () => control.focus()); await operation('enter', () => control.press('Enter')) }
 }
 async function choose(page: Page, control: Locator, name: string) { await activate(control); const option = page.getByRole('option', { name, exact: true }); if (touch.has(page)) await option.tap(); else await option.click(); await expect(control).toHaveValue(name) }
 async function configure(page: Page, headers: string[], indices: Array<number | null>, english: boolean) {
