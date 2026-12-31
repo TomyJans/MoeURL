@@ -117,14 +117,19 @@ func TestIdentityUnlinkRecoveryOwnerScoped(t *testing.T) {
 	poolA, serviceA, userA, cookieA := recoveryFixture(t)
 	operation, err := serviceA.PrepareRecovery(t.Context(), cookieA, userA)
 	require.NoError(t, err)
-	poolB, serviceB, userB, cookieB := recoveryFixture(t)
-	completed, err := serviceB.ExecuteRecovery(t.Context(), cookieB, userB, operation.OperationID.String())
+	var groupID uuid.UUID
+	require.NoError(t, poolA.QueryRow(t.Context(), `select id from user_group where key='user'`).Scan(&groupID))
+	userBID := uuid.New()
+	_, err = poolA.Exec(t.Context(), `insert into app_user(id,username,nickname,password_hash,group_id,status,builtin,created_at,updated_at) values($1,$2,'Recovery User B',null,$3,'active',false,clock_timestamp(),clock_timestamp())`, userBID, "recovery-"+userBID.String(), groupID)
+	require.NoError(t, err)
+	cookieB, err := auth.NewSessionService(poolA, time.Hour).Create(t.Context(), userBID.String())
+	require.NoError(t, err)
+	completed, err := serviceA.ExecuteRecovery(t.Context(), cookieB.ID, userBID.String(), operation.OperationID.String())
 	require.ErrorIs(t, err, ErrProviderConflict)
 	require.False(t, completed)
 	var state string
 	require.NoError(t, poolA.QueryRow(t.Context(), `select state from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&state))
 	require.Equal(t, "pending", state)
-	_ = poolB
 }
 
 func TestIdentityUnlinkRecoveryMigrationDownPreservesReceipts(t *testing.T) {
@@ -137,8 +142,8 @@ func TestIdentityUnlinkRecoveryMigrationDownPreservesReceipts(t *testing.T) {
 	require.NoError(t, err)
 	defer database.Close()
 	require.NoError(t, goose.SetDialect("postgres"))
-	err = goose.DownTo(database, filepath.Join(filepath.Dir(source), "..", "..", "..", "migrations"), 54)
-	require.Error(t, err)
+	err = goose.DownTo(database, filepath.Join(filepath.Dir(source), "..", "..", "migrations"), 54)
+	require.ErrorContains(t, err, "cannot drop oidc_unlink_recovery with recovery records")
 	var records int
 	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from oidc_unlink_recovery`).Scan(&records))
 	require.Equal(t, 1, records)

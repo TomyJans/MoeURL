@@ -74,7 +74,11 @@ func (s *IdentityUnlinkRecoveryService) PrepareRecovery(ctx context.Context, ses
 	if err != nil {
 		return IdentityUnlinkRecoveryOperation{}, err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer func() {
+		rollbackContext, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancelRollback()
+		_ = tx.Rollback(rollbackContext)
+	}()
 	q := sqlc.New(tx)
 	user, err := q.LockOIDCUnlinkRecoveryUser(ctx, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -147,7 +151,11 @@ func (s *IdentityUnlinkRecoveryService) ExecuteRecovery(ctx context.Context, ses
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer func() {
+		rollbackContext, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancelRollback()
+		_ = tx.Rollback(rollbackContext)
+	}()
 	q := sqlc.New(tx)
 	user, err := q.LockOIDCUnlinkRecoveryUser(ctx, owner)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -14,6 +14,7 @@ import (
 	"github.com/TomyJan/MoeURL/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stretchr/testify/require"
 )
 
 // TestSessionServiceCreatesReadsAndRevokesSession verifies session service creates reads and revokes session.
@@ -65,6 +66,21 @@ func TestSessionServiceCreatesReadsAndRevokesSession(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected revoked session to be rejected")
 	}
+}
+
+func TestSessionServiceRevokePreservesFirstDatabaseTimestamp(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	insertAuthUser(t, t.Context(), pool, "00000000-0000-0000-0000-000000000202")
+	service := NewSessionService(pool, time.Hour)
+	session, err := service.Create(t.Context(), "00000000-0000-0000-0000-000000000202")
+	require.NoError(t, err)
+	require.NoError(t, service.Revoke(t.Context(), session.ID))
+	var first time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at from session where id=$1`, session.ID).Scan(&first))
+	require.NoError(t, service.Revoke(t.Context(), session.ID))
+	var second time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at from session where id=$1`, session.ID).Scan(&second))
+	require.Equal(t, first, second)
 }
 
 // TestSessionServiceRejectsMissingSession verifies session service rejects missing session.

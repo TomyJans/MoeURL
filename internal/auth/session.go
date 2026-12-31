@@ -102,7 +102,7 @@ func (s *SessionService) Resolve(ctx context.Context, sessionID string) (Session
 
 // Revoke marks a session as revoked.
 func (s *SessionService) Revoke(ctx context.Context, sessionID string) error {
-	_, err := s.pool.Exec(ctx, `update session set revoked_at = now() where id = $1`, sessionID)
+	_, err := s.pool.Exec(ctx, `update session set revoked_at = clock_timestamp() where id = $1 and revoked_at is null`, sessionID)
 	return err
 }
 
