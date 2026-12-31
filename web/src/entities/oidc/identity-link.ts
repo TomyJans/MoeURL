@@ -5,12 +5,14 @@ const keySchema = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/)
 const userSchema = z.uuid().refine(value => value === value.toLowerCase())
 const directorySchema = z.strictObject({
   canLink: z.boolean(),
+  requiresPassword: z.boolean(),
+  reauthenticationRequired: z.boolean(),
   providers: z.array(z.strictObject({ key: keySchema, displayName: z.string().min(1).max(100), available: z.boolean(), linked: z.boolean() }))
     .refine(rows => new Set(rows.map(row => row.key)).size === rows.length),
 })
 const startSchema = z.strictObject({ authorizationUrl: z.string(), expiresAt: z.iso.datetime({ offset: true }) })
 export type OIDCIdentityDirectory = z.infer<typeof directorySchema>
-export interface OIDCIdentityLinkInput { currentPassword: string }
+export interface OIDCIdentityLinkInput { currentPassword?: string }
 
 /** Creates one identity precondition header using a canonical user UUID. */
 function expectedIdentity(userId: string) {

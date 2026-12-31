@@ -1265,3 +1265,7 @@ Task 4 的生产前端构建继续只允许 HTTPS 授权导航，开发模式 HT
 标准 E2E 的 IdP 通过 `web/e2e/Dockerfile.oidc` 构建，最小 context 仅包含 provider、client-auth 和两份公开测试证书资产。Compose 不再依赖这些资产的宿主文件挂载。CI 在启动 worker 前同步构建应用与 IdP 镜像，通过 `MOEURL_E2E_APP_IMAGE` 和 `MOEURL_E2E_OIDC_IMAGE` 传入外部 tag，全部 worker 跳过对应构建。本地未设置 `MOEURL_E2E_OIDC_IMAGE` 时，每个 worker 使用 `${composeProjectName}-oidc-test` 独立 tag，通过 `web/scripts/e2e-compose-start.mjs` 同步完成自身 IdP 构建后再执行 `up --no-build`，各自保持独立容器、网络、数据库和端口。预构建应用路径跳过应用构建，默认路径保留每个 project 的应用构建。`pnpm test:e2e-compose` 在 Node 运行时验证构建顺序、四 worker 各自独立构建、错误传播及隔离 project 校验，CI 在完整 E2E 前运行该入口。原 600 秒启动上限、用例断言和重试策略保持。
 
 管理员重置密码继续使用原管理接口和权限。`ResetPassword` 在同一个审计事务的同一 `Queries` 上，只有目标密码更新成功且影响行数大于 0 后才调用既有 `RevokePasswordUserSessions`。数据库先持有目标账号行锁，再撤销该用户全部 Session，不请求绑定 attempt 或 Provider 锁。Start 和 Callback 在取得同一账号锁后通过新语句重查准确 Session，因此重置先提交会同时阻断密码证明至尝试创建、外部交互至最终提交两个窗口。撤销失败时密码及审计一并回滚，无目标、builtin 和无关用户的原语义保持。目标所有设备须重新登录，管理员自重置亦然，已先提交的绑定不会删除。此修正不增加 schema、SQLC 查询、证明返回字段或 API 业务码。
+
+## v0.100.0 账号绑定契约
+
+本人 OIDC 目录保留 `canLink` 和 providers，追加严格布尔 `requiresPassword`、`reauthenticationRequired`。已有身份且无本地密码的账号可用近期正常 OIDC 登录证明，过窗保留目录并禁用新增操作。开始接口接受严格空对象 `{}` 作为无密码请求，密码账号仍由后端原密码服务执行最终证明；显式空字符串和未知字段拒绝。需要近期登录使用 HTTP 200／业务码 `340108`，callback 固定返回 `/profile?oidcLinkResult=reauthentication_required`，不携带协议材料。数据库年龄必须大于当前时间减五分钟且不在未来，开始和 callback 都复核，既有准确 Session 锁顺序保留，无 migration、权限或部署配置变化。

@@ -166,6 +166,59 @@ func (q *Queries) GetOIDCIdentityLinkForUserProvider(ctx context.Context, arg Ge
 	return i, err
 }
 
+const getOIDCIdentityLinkReauthenticationState = `-- name: GetOIDCIdentityLinkReauthenticationState :one
+with database_clock as materialized (
+    select clock_timestamp() as value
+)
+select app_user.password_hash,
+    session.created_at as session_created_at,
+    database_clock.value as database_time,
+    (
+        session.created_at > database_clock.value - interval '5 minutes'
+        and session.created_at <= database_clock.value
+    )::boolean as recent_session,
+    exists (
+        select 1 from external_identity
+        where external_identity.user_id = app_user.id
+    ) as has_existing_identity
+from session
+join app_user on app_user.id = session.user_id
+cross join database_clock
+where session.id = $1
+    and app_user.id = $2::text::uuid
+    and session.revoked_at is null
+    and session.expires_at > database_clock.value
+    and app_user.status = 'active'
+    and app_user.deleted_at is null
+    and app_user.builtin = false
+`
+
+type GetOIDCIdentityLinkReauthenticationStateParams struct {
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+type GetOIDCIdentityLinkReauthenticationStateRow struct {
+	PasswordHash        pgtype.Text        `json:"password_hash"`
+	SessionCreatedAt    pgtype.Timestamptz `json:"session_created_at"`
+	DatabaseTime        interface{}        `json:"database_time"`
+	RecentSession       bool               `json:"recent_session"`
+	HasExistingIdentity bool               `json:"has_existing_identity"`
+}
+
+func (q *Queries) GetOIDCIdentityLinkReauthenticationState(ctx context.Context, arg GetOIDCIdentityLinkReauthenticationStateParams) (GetOIDCIdentityLinkReauthenticationStateRow, error) {
+	row := q.db.QueryRow(ctx, getOIDCIdentityLinkReauthenticationState, arg.SessionID, arg.UserID)
+	var i GetOIDCIdentityLinkReauthenticationStateRow
+	err := row.Scan(
+		&i.PasswordHash,
+		&i.SessionCreatedAt,
+		&i.DatabaseTime,
+		&i.RecentSession,
+		&i.HasExistingIdentity,
+	)
+	return i, err
+}
+
 const listOIDCIdentityLinkProviders = `-- name: ListOIDCIdentityLinkProviders :many
 select oidc_provider.key,
     oidc_provider.display_name,

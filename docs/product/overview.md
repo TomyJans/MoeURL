@@ -1,5 +1,9 @@
 # MoeURL 产品总览
 
+## 当前实施（2026-12-31，v0.100.0）
+
+[纯 OIDC 账号追加绑定](../product/scope-v0.100.0.md)从 master `9448ee34e351b45505f9dc633abc5b9cc8a8febd` 独立推进。没有本地密码且已有外部身份的账号，可凭近期正常 OIDC 登录生成的准确 Session，在登录后 5 分钟内完成另一个提供商的身份绑定。本地密码账号继续证明当前密码。新流程不要求上游 IdP 强制再次输入凭据，不创建账号、合并身份或变更权限。解绑与替换继续独立规划。本版不依赖进行中的 v0.99.0 CSV 工作树，尚未发布或部署。实现与验证阶段分别见[范围](../product/scope-v0.100.0.md)、[设计](../specs/2026-12-30-v0.100.0-pure-oidc-identity-linking-design.md)、[计划](../implementation/v0.100.0-plan.md)、[任务](../implementation/v0.100.0-tasks.md)与[验收](../implementation/v0.100.0-acceptance.md)。
+
 合并后维护状态见[开发进度](development-status.md)与[OIDC 导航测试记录](../implementation/master-oidc-e2e-navigation-maintenance.md)。PR #517 已合并，准确 master `52e3e935` 的 E2E 为 585/586，既有 v0.96 同账号 Session 变更场景超时，修复交付继续按新候选验证。下列版本段落保留各自记录时的快照。未发布部署。
 
 ## 当前实施（2026-12-30，v0.98.0）

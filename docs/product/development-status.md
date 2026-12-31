@@ -1,5 +1,9 @@
 # 开发进度与能力清单
 
+## 当前实施（2026-12-31，v0.100.0）
+
+[纯 OIDC 账号追加绑定](../product/scope-v0.100.0.md)从 master `9448ee34e351b45505f9dc633abc5b9cc8a8febd` 独立推进。没有本地密码且已有外部身份的账号，可凭近期正常 OIDC 登录生成的准确 Session，在登录后 5 分钟内完成另一个提供商的身份绑定。本地密码账号继续证明当前密码。新流程不要求上游 IdP 强制再次输入凭据，不创建账号、合并身份或变更权限。解绑与替换继续独立规划。本版不依赖进行中的 v0.99.0 CSV 工作树，尚未发布或部署。实现与验证阶段分别见[范围](../product/scope-v0.100.0.md)、[设计](../specs/2026-12-30-v0.100.0-pure-oidc-identity-linking-design.md)、[计划](../implementation/v0.100.0-plan.md)、[任务](../implementation/v0.100.0-tasks.md)与[验收](../implementation/v0.100.0-acceptance.md)。
+
 ## 合并后维护（2026-12-30）
 
 PR #517 已正常 squash 合入 master `52e3e935`。准确候选 CI 为 11/11 jobs、实际 4 workers E2E 586/586。准确合并后 CI 为 10/11 jobs、E2E 585/586，唯一失败在既有 v0.96 同账号 Session 更换期间的 OIDC 导航测试，QR 没有失败。维护分支已调整三场景的点击导航等待和路由清理，保留原业务断言。同步机制探针和静态检查通过，准确应用 E2E 与最终候选交付门禁继续按新 PR 留证。完整边界见[维护记录](../implementation/master-oidc-e2e-navigation-maintenance.md)。以下版本段落保留各自记录时的快照。未发布部署。
