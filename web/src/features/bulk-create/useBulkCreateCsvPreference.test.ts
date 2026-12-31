@@ -39,6 +39,7 @@ afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear())
 describe('live file and preference UI authority', () => {
   it('refuses complete control replacement without a current staged file', () => {
     const { state } = mount()
+    expect(state.mappingOperationStatus.value).toBeNull()
     expect(state.currentMappingConfig()).toBeNull()
     expect(state.replaceMapping(config, state.getMappingRevision())).toBe(false)
   })
