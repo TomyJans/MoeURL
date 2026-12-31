@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"runtime"
@@ -161,4 +162,110 @@ func sessionSnapshotForRecovery(t *testing.T, pool *pgxpool.Pool, userID string)
 	var snapshot string
 	require.NoError(t, pool.QueryRow(t.Context(), `select coalesce(jsonb_agg(jsonb_build_array(id,revoked_at,expires_at) order by id),'[]'::jsonb)::text from session where user_id=$1`, userID).Scan(&snapshot))
 	return snapshot
+}
+
+func TestIdentityUnlinkRecoverySessionLockWaitPastExpiryDoesNotRevoke(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `update oidc_unlink_recovery set created_at=clock_timestamp()-interval '5 minutes', expires_at=clock_timestamp()+interval '2 seconds' where operation_id=$1`, operation.OperationID)
+	require.NoError(t, err)
+	blocker, err := pool.Acquire(t.Context())
+	require.NoError(t, err)
+	defer blocker.Release()
+	_, err = blocker.Exec(t.Context(), `begin`)
+	require.NoError(t, err)
+	_, err = blocker.Exec(t.Context(), `select id from session where id=$1 for update`, cookie)
+	require.NoError(t, err)
+	type executionResult struct {
+		completed bool
+		err       error
+	}
+	done := make(chan executionResult, 1)
+	go func() {
+		completed, runErr := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+		done <- executionResult{completed, runErr}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	blocked := false
+	for time.Now().Before(deadline) && !blocked {
+		var pid int32
+		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where wait_event_type='Lock' and query like '%select id, revoked_at, expires_at from session%' order by query_start desc limit 1`).Scan(&pid)
+		if err == nil {
+			require.NoError(t, pool.QueryRow(t.Context(), `select cardinality(pg_blocking_pids($1))>0`, pid).Scan(&blocked))
+		}
+		if !blocked {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	require.True(t, blocked, "execute did not wait on cookie lock")
+	for {
+		var expired bool
+		require.NoError(t, pool.QueryRow(t.Context(), `select clock_timestamp()>=expires_at from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&expired))
+		if expired {
+			break
+		}
+		require.Less(t, time.Now(), deadline)
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, err = blocker.Exec(t.Context(), `rollback`)
+	require.NoError(t, err)
+	got := <-done
+	require.ErrorIs(t, got.err, ErrProviderConflict)
+	require.False(t, got.completed)
+	var revoked int
+	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from session where user_id=$1 and revoked_at is not null`, userID).Scan(&revoked))
+	require.Zero(t, revoked)
+}
+
+func TestIdentityUnlinkRecoveryLateReceiptPreservesNewSession(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.NoError(t, err)
+	require.True(t, completed)
+	newSession, err := auth.NewSessionService(pool, time.Hour).Create(t.Context(), userID)
+	require.NoError(t, err)
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	completed, err = service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.NoError(t, err)
+	require.True(t, completed)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+	var revoked bool
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at is not null from session where id=$1`, newSession.ID).Scan(&revoked))
+	require.False(t, revoked)
+}
+
+func TestIdentityUnlinkRecoveryCapacityRetainsLiveRecords(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	for i := 0; i < 32; i++ {
+		_, err := pool.Exec(t.Context(), `insert into oidc_unlink_recovery(operation_id,user_id,state,created_at,expires_at,completed_at) values($1,$2,'completed',clock_timestamp()-interval '25 hours',clock_timestamp()-interval '24 hours',clock_timestamp()-interval '25 hours')`, uuid.New(), userID)
+		require.NoError(t, err)
+	}
+	for i := 0; i < 32; i++ {
+		_, err := pool.Exec(t.Context(), `insert into oidc_unlink_recovery(operation_id,user_id,state,created_at,expires_at) values($1,$2,'pending',clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '5 minutes')`, uuid.New(), userID)
+		require.NoError(t, err)
+	}
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	require.NotEqual(t, uuid.Nil, operation.OperationID)
+	for i := 0; i < 31; i++ {
+		_, err := pool.Exec(t.Context(), `insert into oidc_unlink_recovery(operation_id,user_id,state,created_at,expires_at) values($1,$2,'pending',clock_timestamp(),clock_timestamp()+interval '5 minutes')`, uuid.New(), userID)
+		require.NoError(t, err)
+	}
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	_, err = service.PrepareRecovery(t.Context(), cookie, userID)
+	require.ErrorIs(t, err, ErrProviderConflict)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+	var live int
+	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from oidc_unlink_recovery where user_id=$1`, userID).Scan(&live))
+	require.Equal(t, 32, live)
+}
+
+func TestIdentityUnlinkRecoveryCleanupCycleUsesMaximumFourBatches(t *testing.T) {
+	calls := 0
+	err := runOIDCUnlinkRecoveryCleanupCycle(t.Context(), func(context.Context) (int64, error) { calls++; return 500, nil })
+	require.NoError(t, err)
+	require.Equal(t, 4, calls)
 }
