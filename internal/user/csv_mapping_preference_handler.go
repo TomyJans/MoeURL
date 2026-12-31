@@ -17,6 +17,7 @@ import (
 type CSVMappingPreferencePort interface {
 	Get(context.Context, auth.CurrentUser) (CSVMappingPreferenceResult, error)
 	Update(context.Context, auth.CurrentUser, UpdateCSVMappingPreferenceInput) (CSVMappingPreferenceResult, error)
+	Recover(context.Context, auth.CurrentUser) (CSVMappingPreferenceResult, error)
 }
 type CSVMappingPreferenceHandler struct {
 	service CSVMappingPreferencePort
@@ -70,6 +71,31 @@ func csvMappingOwnerMatches(r *http.Request) bool {
 	values := r.Header.Values("X-MoeURL-Expected-User-ID")
 	actor := auth.UserFromContext(r.Context())
 	return actor.ID != "" && len(values) == 1 && values[0] == actor.ID
+}
+
+// Recover accepts no client snapshot and returns only a committed current-account version fence.
+func (h *CSVMappingPreferenceHandler) Recover(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		businessError(w, 100001, "Invalid request")
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	if err = decodeCSVMappingObject(decoder, map[string]func() error{}); err != nil {
+		businessError(w, 100001, "Invalid request")
+		return
+	}
+	if err = decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		businessError(w, 100001, "Invalid request")
+		return
+	}
+	if !csvMappingOwnerMatches(r) {
+		businessError(w, 120001, "Permission denied")
+		return
+	}
+	result, err := h.service.Recover(r.Context(), auth.UserFromContext(r.Context()))
+	h.respond(w, r, result, err)
 }
 
 // decodeCSVMappingObject checks every nesting level so duplicate and escaped-alias keys cannot disappear.

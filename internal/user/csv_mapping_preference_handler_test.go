@@ -31,6 +31,10 @@ func (p *csvRequestPort) Get(context.Context, auth.CurrentUser) (user.CSVMapping
 	p.calls++
 	return user.CSVMappingPreferenceResult{}, p.err
 }
+func (p *csvRequestPort) Recover(context.Context, auth.CurrentUser) (user.CSVMappingPreferenceResult, error) {
+	p.calls++
+	return user.CSVMappingPreferenceResult{}, p.err
+}
 func (p *csvRequestPort) Update(_ context.Context, _ auth.CurrentUser, input user.UpdateCSVMappingPreferenceInput) (user.CSVMappingPreferenceResult, error) {
 	p.calls++
 	p.input = input
@@ -172,4 +176,66 @@ func TestCSVMappingPreferenceDefaultLoggerSafelyHandlesFailure(t *testing.T) {
 	require.NotContains(t, w.Body.String(), "private SQL secret")
 	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	require.Equal(t, 1, port.calls)
+}
+
+// Recovery carries no stale config or client version, and retains the normal identity and envelope checks.
+func TestCSVMappingPreferenceRecoveryStrictHTTP(t *testing.T) {
+	const path = "/api/v1/user/csv-mapping-preference/recover"
+	for _, tc := range []struct {
+		name, body, media, suffix string
+		headers                   []string
+		serviceError              error
+		code, calls               int
+	}{
+		{name: "valid", body: "{}", media: "application/json", headers: []string{csvActorID}, calls: 1},
+		{name: "limit", body: "{}" + strings.Repeat(" ", 8190), media: "application/json; charset=utf-8", headers: []string{csvActorID}, calls: 1},
+		{name: "too_large", body: "{}" + strings.Repeat(" ", 8191), media: "application/json", headers: []string{csvActorID}, code: 100001},
+		{name: "missing_owner", body: "{}", media: "application/json", code: 120001},
+		{name: "wrong_owner", body: "{}", media: "application/json", headers: []string{"other"}, code: 120001},
+		{name: "duplicate_owner", body: "{}", media: "application/json", headers: []string{csvActorID, csvActorID}, code: 120001},
+		{name: "media", body: "{}", media: "text/plain", headers: []string{csvActorID}, code: 100001},
+		{name: "query", body: "{}", media: "application/json", suffix: "?userId=other", headers: []string{csvActorID}, code: 100001},
+		{name: "empty_query", body: "{}", media: "application/json", suffix: "?", headers: []string{csvActorID}, code: 100001},
+		{name: "service_denied", body: "{}", media: "application/json", headers: []string{csvActorID}, serviceError: user.ErrPermissionDenied, code: 120001, calls: 1},
+		{name: "service_failure", body: "{}", media: "application/json", headers: []string{csvActorID}, serviceError: errors.New("private recovery failure"), code: 900000, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			port := &csvRequestPort{err: tc.serviceError}
+			var logs bytes.Buffer
+			h := user.NewCSVMappingPreferenceHandler(port, slog.New(slog.NewJSONHandler(&logs, nil)))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path+tc.suffix, strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", tc.media)
+			for _, v := range tc.headers {
+				r.Header.Add("X-MoeURL-Expected-User-ID", v)
+			}
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "session"})
+			w := httptest.NewRecorder()
+			auth.CurrentUserMiddleware(csvIdentity{})(http.HandlerFunc(h.Recover)).ServeHTTP(w, r)
+			status := 200
+			if tc.code == 900000 {
+				status = 500
+			}
+			require.Equal(t, status, w.Code)
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			var reply struct{ Code int }
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &reply))
+			require.Equal(t, tc.code, reply.Code, w.Body.String())
+			require.Equal(t, tc.calls, port.calls)
+			require.NotContains(t, w.Body.String(), "private recovery failure")
+			require.NotContains(t, logs.String(), "private recovery failure")
+		})
+	}
+	for _, body := range []string{"", "null", "[]", "true", "{", "{}{}", "{}garbage", `{"config":null}`, `{"expectedUpdatedAt":null}`, `{"x":1,"x":2}`} {
+		port := &csvRequestPort{}
+		h := user.NewCSVMappingPreferenceHandler(port, nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-MoeURL-Expected-User-ID", csvActorID)
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "session"})
+		w := httptest.NewRecorder()
+		auth.CurrentUserMiddleware(csvIdentity{})(http.HandlerFunc(h.Recover)).ServeHTTP(w, r)
+		require.Equal(t, 200, w.Code)
+		require.Contains(t, w.Body.String(), `"code":100001`)
+		require.Zero(t, port.calls)
+	}
 }

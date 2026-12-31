@@ -2,11 +2,11 @@
 
 ## v0.99.0 CSV 映射预设合同
 
-Task 1 正式设计已独立审查并以 `3b82ba73` 本地提交，Task 2 已实现后端并进入验证与独立复审。GET /api/v1/user/csv-mapping-preference 与 POST /api/v1/user/csv-mapping-preference/update 请求使用必填单值 X-MoeURL-Expected-User-ID，POST 严格 config/expectedUpdatedAt，正文上限 8192 字节。统一 envelope 的 data 为 {preference:{config,updatedAt}}，所有响应 no-store。配置只含 schemaVersion=1、columnCount 1–8 和八个固定索引，target 必填、范围内且唯一，拒未知／重复／缺键及非 JSON 整数字面量。
+Task 1 正式设计已独立审查并以 `3b82ba73` 本地提交，Task 2 后端及显式恢复屏障已通过本地门禁与源码独立复审，准确新 head 的目标 CI 与远端复审单独取证。GET /api/v1/user/csv-mapping-preference 与 POST /api/v1/user/csv-mapping-preference/update 请求使用必填单值 X-MoeURL-Expected-User-ID，POST 严格 config/expectedUpdatedAt，正文上限 8192 字节。统一 envelope 的 data 为 {preference:{config,updatedAt}}，所有响应 no-store。配置只含 schemaVersion=1、columnCount 1–8 和八个固定索引，target 必填、范围内且唯一，拒未知／重复／缺键及非 JSON 整数字面量。
 
 已新增 migration 00054_user_csv_mapping_preference.sql 和独立 typed 表，使用完整精度 CAS、清除保留版本行、当前同值 no-op、陈旧同值冲突。GET 先本人 FOR SHARE，POST 先本人 FOR UPDATE，再完整 UUID 排序组 resolver，最后预设行。事务 5 秒，变化与固定 user/update 审计同事务。SQLC v1.30.0 由同版本缓存官方源码入口生成，43 个生成文件第二轮逐文件 bytes/SHA256 核验零漂移。Down 丢失预设数据，真实 PostgreSQL 的 Up/Down/Up 已通过。
 
-后续 Task 3–5 仍须实现 TanStack Query 本人服务器快照和 QueryClient 与规范账号 ID 归属协调器，使其保留 inFlight/unknown，身份缓存清理及卸载不解除阻塞。当前同账号传输结束后的显式真实新 GET 才可恢复预设快照。控件 expiration/visitLimit/countdown 经现有 applyMapping 对应 expiresAt/maxVisits/intermediateDelaySeconds，原 parser 和创建 UUID/payload 重试保持。后端真实 PostgreSQL 竞争已有定向证据，前端跨实例写入互斥、生命周期／身份 ABA、File 到创建 API、双 Context／标签及中英桌面／390 px 测试均未执行。完整范围见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。
+后续 Task 3–5 仍须实现 TanStack Query 本人服务器快照和 QueryClient 与规范账号 ID 归属协调器，使其保留 inFlight/unknown，身份缓存清理及卸载不解除阻塞。普通 GET 不解除 unknown。POST /api/v1/user/csv-mapping-preference/recover 只接受严格 {}，沿用同一必填身份 header、8192 字节限制和 no-store。完整当前基础授权、账号锁、排序组锁及偏好锁内重读并保留届时配置，强推进完整 CAS 版本并写固定审计，无行建立空配置版本行，普通保存／清除 no-op 保持。只有当前同账号新轮显式恢复屏障成功才可退休原阻塞，屏障 unknown 保持阻塞并允许再次显式恢复。控件 expiration/visitLimit/countdown 经现有 applyMapping 对应 expiresAt/maxVisits/intermediateDelaySeconds，原 parser 和创建 UUID/payload 重试保持。后端真实 PostgreSQL 竞争已有定向证据，前端跨实例写入互斥、生命周期／身份 ABA、File 到创建 API、双 Context／标签及中英桌面／390 px 测试均未执行。完整范围见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。
 
 v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。
 

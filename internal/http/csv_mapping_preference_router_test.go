@@ -32,7 +32,10 @@ func TestRouterCSVMappingPreference(t *testing.T) {
 	request := func(method, token, owner, body string, want int) {
 		t.Helper()
 		path := "/api/v1/user/csv-mapping-preference"
-		if method == http.MethodPost {
+		if method == "RECOVER" {
+			method = http.MethodPost
+			path += "/recover"
+		} else if method == http.MethodPost {
 			path += "/update"
 		}
 		r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
@@ -73,7 +76,15 @@ func TestRouterCSVMappingPreference(t *testing.T) {
 	request(http.MethodPost, session.ID, actor, `{"config":null,"expectedUpdatedAt":"`+version+`"}`, 0)
 	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from user_csv_mapping_preference where user_id=$1 and column_count is null`, actor).Scan(&count))
 	require.Equal(t, 1, count)
+	oldVersion := version
+	request("RECOVER", "", actor, "{}", 120001)
+	request("RECOVER", "invalid-session", actor, "{}", 120001)
+	request("RECOVER", session.ID, other, "{}", 120001)
+	request("RECOVER", session.ID, actor, "{}", 0)
+	require.NotEqual(t, oldVersion, version)
+	request(http.MethodPost, session.ID, actor, `{"config":null,"expectedUpdatedAt":"`+oldVersion+`"}`, 300104)
 	_, err = pool.Exec(t.Context(), `update user_group set permissions='[]' where key='user'`)
 	require.NoError(t, err)
 	request(http.MethodGet, session.ID, actor, "", 120001)
+	request("RECOVER", session.ID, actor, "{}", 120001)
 }
