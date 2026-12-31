@@ -102,6 +102,14 @@ describe('live file and preference UI authority', () => {
     expect(ui.getByTestId('csv-preset-feedback').textContent).toBe(messages.en.csvMappingPreference[expected])
     expect(ui.queryByTestId('csv-preset-confirmation')).toBeNull()
   })
+  it('uses the defensive read message when a current load returns null without an error state', async () => {
+    const { state, ui } = mount(); await stage(state)
+    vi.spyOn(state.mappingPreference, 'load').mockResolvedValue(null)
+    await fireEvent.click(ui.getByTestId('csv-preset-load'))
+    await waitFor(() => expect(ui.getByTestId('csv-preset-feedback').textContent).toBe(messages.en.csvMappingPreference.read))
+    expect(state.mappingPreference.error.value).toBeNull()
+    expect(ui.queryByTestId('csv-preset-confirmation')).toBeNull()
+  })
   it.each(['save', 'clear'])('reports %s read failure with the original exact draft', async action => {
     const { state, ui } = mount(); vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('PRIVATE_FAILURE') })); await stage(state)
     state.mappingTarget.value = 1; state.draft.value = 'https://example.com/original'
