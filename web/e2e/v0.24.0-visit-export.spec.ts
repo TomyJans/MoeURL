@@ -217,6 +217,8 @@ for (const scope of ['own', 'admin'] as const) {
 
       let applied = nextRecords(page, scope, { deviceType: 'desktop' })
       await panel.getByRole('combobox', { name: '设备', exact: true }).press('Enter')
+      // Let focus scrolling settle before Playwright calculates the pointer target.
+      await page.getByRole('option', { name: '桌面设备', exact: true }).focus()
       await page.getByRole('option', { name: '桌面设备', exact: true }).click()
       expect(await (await applied).json()).toMatchObject({ code: 0 })
       await download(page, scope, link, result, result.items.filter(item => item.referrerHost === 'desktop.example.test'), { deviceType: 'desktop' }, info, 'desktop', 26)
@@ -229,6 +231,7 @@ for (const scope of ['own', 'admin'] as const) {
 
       applied = nextRecords(page, scope, { countryCode: 'SG' })
       await panel.getByRole('combobox', { name: '设备', exact: true }).press('Enter')
+      await page.getByRole('option', { name: '全部', exact: true }).focus()
       await page.getByRole('option', { name: '全部', exact: true }).click()
       expect(await (await applied).json()).toMatchObject({ code: 0 })
       await panel.getByLabel('国家代码', { exact: true }).fill('unknown')
