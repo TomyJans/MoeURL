@@ -2,7 +2,7 @@
 
 ## v0.101.0 设计准备（2026-12-31，未冻结）
 
-[本地密码账号自助解绑 OIDC 身份](product/scope-v0.101.0.md)仅建立文档草案，基于准确 master `f9574ab553250cacc03ffa720c3301e8326d815c`。建议要求当前本地登录启用、本人证明当前密码，单次删除一个身份及其自动组来源，并原子撤销本人全部 Session。正常 OIDC 登录最终 Session 创建、锁序、严格接口和浏览器未知结果处理仍待 R1–R4 独立裁决。PR #522/#523 正常集成后须重核准确基线与版本占用，再审查冻结。当前没有功能实现或本版门禁证据，历史缺口保留原记录。
+[本地密码账号自助解绑 OIDC 身份](product/scope-v0.101.0.md)仅建立文档草案，基于准确 master `f9574ab553250cacc03ffa720c3301e8326d815c`。建议要求当前本地登录启用、本人证明当前密码，单次删除一个身份及其自动组来源，并原子撤销本人全部 Session。首轮独立审查不可冻结，本轮按 R1-A 收敛唯一事务内 CommitLogin，并修订 P1 Cookie owner＋expected 全 Session 恢复屏障及 P2 32 KiB wire／4096 decoded。恢复也退出全部设备，成功回执后才能重登读目录，unlink／recover 全结果不写登录 Cookie，共享凭据门禁跨面板卸载保留 unknown。修订尚待独立复核。PR #522/#523 正常集成后须重核准确基线与版本占用，再审查冻结。当前没有功能实现或本版门禁证据，历史缺口保留原记录。
 
 [规格](specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)、[技术设计](superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)、[计划](implementation/v0.101.0-plan.md)、[任务](implementation/v0.101.0-tasks.md)和[验收](implementation/v0.101.0-acceptance.md)分别记录建议、比较、步骤和实际证据。下方既有段落保留各自历史快照。
 

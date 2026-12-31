@@ -2,7 +2,7 @@
 
 ## v0.101.0 拟议契约（2026-12-31，未冻结）
 
-[本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)建议在既有目录增加顶层 `canUnlink`，新增 `POST /api/v1/account/oidc/{providerKey}/unlink`，只接收当前密码并沿用准确本人 header、严格 JSON、统一业务码与 no-store。建议要求真实本地登录策略启用，并原子删除目标身份、清理该来源自动组、撤销本人全部 Session 和记录审计。接口、错误码、锁序及 Session 最终提交均未冻结，R1–R4 和在途 PR 集成核对完成前不得作为实现合同。本轮仅修改文档，没有新增运行时 API、SQL、migration、依赖或测试结果。下方既有基线保持原归属。
+[本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)建议在既有目录增加顶层 `canUnlink`，新增 `POST /api/v1/account/oidc/{providerKey}/unlink`，只接收当前密码并沿用准确本人 header、严格 JSON、统一业务码与 no-store。建议要求真实本地登录策略启用，并原子删除目标身份、清理该来源自动组、撤销本人全部 Session 和记录审计。本轮按首轮审查修订 32 KiB wire／4096 decoded，唯一 CommitLogin 原子提交，以及 strict 空 JSON 的 POST /api/v1/account/oidc/unlink/recover。恢复仅按 Cookie owner＋单值规范 expected user，在 user→exact Cookie Session 重读后撤 owner 全部 Session，允许 revoked Cookie 及 disabled／soft-deleted owner 但不复活账号，拒绝或 unknown 不称排空。unlink／recover 所有响应不写登录 Cookie，独立同源／CSRF／no-store 路由组，恢复不挂 active-session 中间件，成功回执后才能重登读目录。修订独立复核及在途 PR 集成核对完成前均未冻结。本轮仅修改文档，没有新增运行时 API、SQL、migration、依赖或测试结果。下方既有基线保持原归属。
 
 ## v0.99.0 CSV 映射预设合同
 
