@@ -1,0 +1,136 @@
+package oidc
+
+import (
+	"database/sql"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/TomyJan/MoeURL/internal/auth"
+	"github.com/TomyJan/MoeURL/internal/testdb"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pressly/goose/v3"
+	"github.com/stretchr/testify/require"
+)
+
+func TestIdentityUnlinkRecoveryPrepareExecuteRED(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	seedOIDCIdentityTestCatalog(t, pool)
+	var groupID uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(), `select id from user_group where key='user'`).Scan(&groupID))
+	userID := uuid.New()
+	_, err := pool.Exec(t.Context(), `insert into app_user(id,username,nickname,password_hash,group_id,status,builtin,created_at,updated_at) values($1,$2,'Recovery User',null,$3,'active',false,clock_timestamp(),clock_timestamp())`, userID, "recovery-"+userID.String(), groupID)
+	require.NoError(t, err)
+	session, err := auth.NewSessionService(pool, time.Hour).Create(t.Context(), userID.String())
+	require.NoError(t, err)
+
+	service := NewIdentityUnlinkRecoveryService(pool)
+	operation, err := service.PrepareRecovery(t.Context(), session.ID, userID.String())
+	require.NoError(t, err)
+	require.NotEqual(t, uuid.Nil, operation.OperationID)
+	require.True(t, operation.ExpiresAt.After(time.Now()))
+
+	completed, err := service.ExecuteRecovery(t.Context(), session.ID, userID.String(), operation.OperationID.String())
+	require.NoError(t, err)
+	require.True(t, completed)
+
+	var revoked bool
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at is not null from session where id=$1`, session.ID).Scan(&revoked))
+	require.True(t, revoked)
+}
+
+func recoveryFixture(t *testing.T) (*pgxpool.Pool, *IdentityUnlinkRecoveryService, string, string) {
+	t.Helper()
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	seedOIDCIdentityTestCatalog(t, pool)
+	var groupID uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(), `select id from user_group where key='user'`).Scan(&groupID))
+	userID := uuid.New()
+	_, err := pool.Exec(t.Context(), `insert into app_user(id,username,nickname,password_hash,group_id,status,builtin,created_at,updated_at) values($1,$2,'Recovery User',null,$3,'active',false,clock_timestamp(),clock_timestamp())`, userID, "recovery-"+userID.String(), groupID)
+	require.NoError(t, err)
+	session, err := auth.NewSessionService(pool, time.Hour).Create(t.Context(), userID.String())
+	require.NoError(t, err)
+	return pool, NewIdentityUnlinkRecoveryService(pool), userID.String(), session.ID
+}
+
+func TestIdentityUnlinkRecoveryExpiredCookieOnlyReadsCompletedReceipt(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.NoError(t, err)
+	require.True(t, completed)
+	_, err = pool.Exec(t.Context(), `update session set expires_at=clock_timestamp()-interval '1 second' where id=$1`, cookie)
+	require.NoError(t, err)
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	completed, err = service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.NoError(t, err)
+	require.True(t, completed)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+	_, err = service.PrepareRecovery(t.Context(), cookie, userID)
+	require.ErrorIs(t, err, auth.ErrInvalidSession)
+}
+
+func TestIdentityUnlinkRecoveryRevokedCookieRequiresPreRevocationPending(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `update session set revoked_at=clock_timestamp()+interval '1 second' where id=$1`, cookie)
+	require.NoError(t, err)
+	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.NoError(t, err)
+	require.True(t, completed)
+}
+
+func TestIdentityUnlinkRecoveryOwnerScoped(t *testing.T) {
+	poolA, serviceA, userA, cookieA := recoveryFixture(t)
+	operation, err := serviceA.PrepareRecovery(t.Context(), cookieA, userA)
+	require.NoError(t, err)
+	poolB, serviceB, userB, cookieB := recoveryFixture(t)
+	completed, err := serviceB.ExecuteRecovery(t.Context(), cookieB, userB, operation.OperationID.String())
+	require.ErrorIs(t, err, ErrProviderConflict)
+	require.False(t, completed)
+	var state string
+	require.NoError(t, poolA.QueryRow(t.Context(), `select state from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&state))
+	require.Equal(t, "pending", state)
+	_ = poolB
+}
+
+func TestIdentityUnlinkRecoveryMigrationDownPreservesReceipts(t *testing.T) {
+	pool, _, userID, _ := recoveryFixture(t)
+	_, err := pool.Exec(t.Context(), `insert into oidc_unlink_recovery(operation_id,user_id,state,created_at,expires_at) values($1,$2,'pending',clock_timestamp(),clock_timestamp()+interval '5 minutes')`, uuid.New(), userID)
+	require.NoError(t, err)
+	_, source, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	database, err := sql.Open("pgx", pool.Config().ConnString())
+	require.NoError(t, err)
+	defer database.Close()
+	require.NoError(t, goose.SetDialect("postgres"))
+	err = goose.DownTo(database, filepath.Join(filepath.Dir(source), "..", "..", "..", "migrations"), 54)
+	require.Error(t, err)
+	var records int
+	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from oidc_unlink_recovery`).Scan(&records))
+	require.Equal(t, 1, records)
+}
+
+func TestIdentityUnlinkRecoveryExpiredPendingRejectsWithoutRevocation(t *testing.T) {
+	pool, service, userID, cookie := recoveryFixture(t)
+	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `update oidc_unlink_recovery set created_at=clock_timestamp()-interval '10 minutes', expires_at=clock_timestamp()-interval '5 minutes' where operation_id=$1`, operation.OperationID)
+	require.NoError(t, err)
+	before := sessionSnapshotForRecovery(t, pool, userID)
+	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
+	require.ErrorIs(t, err, ErrProviderConflict)
+	require.False(t, completed)
+	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
+}
+
+func sessionSnapshotForRecovery(t *testing.T, pool *pgxpool.Pool, userID string) string {
+	t.Helper()
+	var snapshot string
+	require.NoError(t, pool.QueryRow(t.Context(), `select coalesce(jsonb_agg(jsonb_build_array(id,revoked_at,expires_at) order by id),'[]'::jsonb)::text from session where user_id=$1`, userID).Scan(&snapshot))
+	return snapshot
+}

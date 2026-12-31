@@ -203,6 +203,15 @@ type OidcProviderGroupMappingTarget struct {
 	UserGroupID pgtype.UUID `json:"user_group_id"`
 }
 
+type OidcUnlinkRecovery struct {
+	OperationID pgtype.UUID        `json:"operation_id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	State       string             `json:"state"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	CompletedAt pgtype.Timestamptz `json:"completed_at"`
+}
+
 type Session struct {
 	ID         string             `json:"id"`
 	UserID     pgtype.UUID        `json:"user_id"`
