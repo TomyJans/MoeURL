@@ -47,8 +47,8 @@ const test = base.extend<{ scenario: Scenario }>({
             for (const link of await links(context.request)) await post(manager, '/admin/short-link/delete', { id: link.id })
             expect(await links(context.request)).toEqual([])
           }
-          await post(manager, '/admin/user/update', { id: users[index]!.id, nickname: 'CSV mapping preset fixture', status: 'disabled' })
         } catch (error) { failures.push(error) }
+        try { await post(manager, '/admin/user/update', { id: users[index]!.id, nickname: 'CSV mapping preset fixture', status: 'disabled' }) } catch (error) { failures.push(error) }
       }
       for (const context of contexts) { try { await context.close() } catch (error) { failures.push(error) } }
     }
