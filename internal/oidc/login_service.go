@@ -89,17 +89,16 @@ type IdentityResolver interface {
 	ResolveOrCreate(context.Context, RuntimeProvider, IdentityClaims) (auth.CurrentUser, error)
 }
 
-// SessionCreator persists a local MoeURL session.
-type SessionCreator interface {
-	Create(context.Context, string) (auth.Session, error)
+// LoginCommitter is the production login boundary for identity and Session atomicity.
+type LoginCommitter interface {
+	CommitLogin(context.Context, RuntimeProvider, IdentityClaims) (auth.Session, error)
 }
 
 // LoginService coordinates one-time OIDC login attempts and existing MoeURL sessions.
 type LoginService struct {
 	store         loginStore
 	protocol      Protocol
-	identities    IdentityResolver
-	sessions      SessionCreator
+	committer     LoginCommitter
 	secrets       *SecretBox
 	publicBaseURL string
 	random        io.Reader
@@ -108,13 +107,13 @@ type LoginService struct {
 	callbackSlots chan struct{}
 }
 
-// newLoginService assembles the coordinator with injectable boundaries for tests.
-func newLoginService(store loginStore, oidcProtocol Protocol, identities IdentityResolver, sessions SessionCreator, secrets *SecretBox, publicBaseURL string, randomSource io.Reader) *LoginService {
+// newAtomicLoginService assembles the coordinator with an atomic persistence boundary.
+func newAtomicLoginService(store loginStore, oidcProtocol Protocol, committer LoginCommitter, secrets *SecretBox, publicBaseURL string, randomSource io.Reader) *LoginService {
 	if randomSource == nil {
 		randomSource = rand.Reader
 	}
 	return &LoginService{
-		store: store, protocol: oidcProtocol, identities: identities, sessions: sessions,
+		store: store, protocol: oidcProtocol, committer: committer,
 		secrets: secrets, publicBaseURL: strings.TrimSuffix(publicBaseURL, "/"), random: randomSource,
 		now:        func() time.Time { return time.Now().UTC() },
 		startSlots: make(chan struct{}, defaultStartConcurrency), callbackSlots: make(chan struct{}, defaultCallbackConcurrency),
@@ -122,8 +121,8 @@ func newLoginService(store loginStore, oidcProtocol Protocol, identities Identit
 }
 
 // NewLoginService creates the production OIDC login coordinator.
-func NewLoginService(pool *pgxpool.Pool, oidcProtocol Protocol, identities IdentityResolver, sessions SessionCreator, secrets *SecretBox, publicBaseURL string) *LoginService {
-	return newLoginService(sqlc.New(pool), oidcProtocol, identities, sessions, secrets, publicBaseURL, rand.Reader)
+func NewLoginService(pool *pgxpool.Pool, oidcProtocol Protocol, committer LoginCommitter, secrets *SecretBox, publicBaseURL string) *LoginService {
+	return newAtomicLoginService(sqlc.New(pool), oidcProtocol, committer, secrets, publicBaseURL, rand.Reader)
 }
 
 // Start persists an opaque one-time attempt and returns the provider authorization URL.
@@ -221,11 +220,10 @@ func (s *LoginService) Callback(ctx context.Context, providerKey string, code st
 	if len(attempt.NonceHash) != sha256.Size || subtle.ConstantTimeCompare(attempt.NonceHash, nonceHash[:]) != 1 {
 		return LoginCallback{}, ErrLoginFailed
 	}
-	user, err := s.identities.ResolveOrCreate(ctx, provider, claims)
-	if err != nil {
-		return LoginCallback{}, err
+	if s.committer == nil {
+		return LoginCallback{}, ErrLoginFailed
 	}
-	session, err := s.sessions.Create(ctx, user.ID)
+	session, err := s.committer.CommitLogin(ctx, provider, claims)
 	if err != nil {
 		return LoginCallback{}, err
 	}

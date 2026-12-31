@@ -11,6 +11,7 @@ import (
 
 	"github.com/TomyJan/MoeURL/internal/db/sqlc"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -43,15 +44,21 @@ func NewSessionService(pool *pgxpool.Pool, ttl time.Duration) *SessionService {
 
 // Create persists a new session for a user and returns its token and expiry.
 func (s *SessionService) Create(ctx context.Context, userID string) (Session, error) {
+	return s.createIn(ctx, sqlc.New(s.pool), userID)
+}
+
+// CreateIn writes a session within the caller's transaction using the normal token and lifetime.
+func (s *SessionService) CreateIn(ctx context.Context, tx pgx.Tx, userID string) (Session, error) {
+	return s.createIn(ctx, sqlc.New(tx), userID)
+}
+
+func (s *SessionService) createIn(ctx context.Context, queries *sqlc.Queries, userID string) (Session, error) {
 	sessionID, err := generateSessionID()
 	if err != nil {
 		return Session{}, err
 	}
 	expiresAt := time.Now().UTC().Add(s.ttl)
-	_, err = s.pool.Exec(ctx, `
-		insert into session (id, user_id, expires_at, last_seen_at, created_at)
-		values ($1, $2, $3, now(), now())
-	`, sessionID, userID, expiresAt)
+	err = queries.CreateAuthSession(ctx, sqlc.CreateAuthSessionParams{SessionID: sessionID, UserID: userID, ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true}})
 	if err != nil {
 		return Session{}, err
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/TomyJan/MoeURL/internal/auth"
+	"github.com/TomyJan/MoeURL/internal/db/sqlc"
 	"github.com/TomyJan/MoeURL/internal/permission"
 	"github.com/TomyJan/MoeURL/internal/testdb"
 	"github.com/go-jose/go-jose/v4"
@@ -102,7 +103,7 @@ func TestOIDCCallbackSynchronizesVerifiedGroupClaimIntoResolvedPermissions(t *te
 	}
 
 	sessions := &integrationSessionCreator{expiresAt: time.Now().Add(time.Hour)}
-	service := NewLoginService(pool, NewStandardProtocol(server.Client()), NewDatabaseIdentityResolver(pool), sessions, box, "https://links.example.com")
+	service := newLoginService(sqlc.New(pool), NewStandardProtocol(server.Client()), NewDatabaseIdentityResolver(pool), sessions, box, "https://links.example.com", nil)
 	start, err := service.Start(t.Context(), "company", "/console")
 	if err != nil {
 		t.Fatalf("start OIDC callback flow: %v", err)
