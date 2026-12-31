@@ -174,12 +174,20 @@ for (const change of ['provider', 'same-session-user', 'other-account'] as const
   test(`rejects an attempt after ${change} changes during actual IdP navigation`, async ({ page, scenario }) => {
     const account = await scenario.account(), other = await scenario.account(), provider = await scenario.provider()
     await login(page, account)
-    let release!: () => void, arrived!: () => void
+    let release!: () => void, arrived!: () => void, completed!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     const ready = new Promise<void>(resolve => { arrived = resolve })
-    await page.route(`${authorizationEndpoint}?**`, async route => { arrived(); await gate; await route.continue() })
+    let routeArrived = false
+    const done = new Promise<void>(resolve => { completed = resolve })
+    await page.route(`${authorizationEndpoint}?**`, async route => {
+      routeArrived = true
+      arrived()
+      try { await gate; await route.continue() } finally { completed() }
+    })
     try {
-      await begin(page, provider.key); await confirm(page)
+      await begin(page, provider.key)
+      // This test releases the authorization navigation only after changing the actor or provider.
+      await confirm(page, password, { noWaitAfter: true })
       await ready
       if (change === 'provider') await post(scenario.admin, '/api/v1/admin/oidc/provider/update', { ...providerInput(provider), enabled: false })
       else {
@@ -192,7 +200,11 @@ for (const change of ['provider', 'same-session-user', 'other-account'] as const
       await expect(row(page, provider.key)).toContainText('未绑定')
       expect((await current(page)).id).toBe(change === 'other-account' ? other.id : account.id)
       await expect(panel(page)).toContainText(change === 'provider' ? '无法确认绑定结果' : '登录会话已失效')
-    } finally { release(); await page.unroute(`${authorizationEndpoint}?**`) }
+    } finally {
+      release()
+      if (routeArrived) await done
+      await page.unroute(`${authorizationEndpoint}?**`)
+    }
   })
 }
 
