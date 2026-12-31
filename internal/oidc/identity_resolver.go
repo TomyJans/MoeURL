@@ -33,7 +33,10 @@ func NewDatabaseIdentityResolver(pool *pgxpool.Pool) *DatabaseIdentityResolver {
 
 // ResolveOrCreate reuses a bound user or provisions one standard user for an allowed first login.
 func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider RuntimeProvider, claims IdentityClaims) (auth.CurrentUser, error) {
-	if r == nil || r.pool == nil || !provider.ID.Valid || claims.Subject == "" || len(claims.Subject) > maxExternalSubjectBytes || !utf8.ValidString(claims.Subject) {
+	if r == nil || r.pool == nil {
+		return auth.CurrentUser{}, ErrIdentityNotAllowed
+	}
+	if !validIdentityResolverInput(provider, claims) {
 		return auth.CurrentUser{}, ErrIdentityNotAllowed
 	}
 	var result auth.CurrentUser
@@ -47,7 +50,7 @@ func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider
 
 // resolveIn retains binding and account locks in the caller transaction.
 func (r *DatabaseIdentityResolver) resolveIn(ctx context.Context, tx pgx.Tx, provider RuntimeProvider, claims IdentityClaims) (auth.CurrentUser, error) {
-	if !provider.ID.Valid || claims.Subject == "" || len(claims.Subject) > maxExternalSubjectBytes || !utf8.ValidString(claims.Subject) {
+	if !validIdentityResolverInput(provider, claims) {
 		return auth.CurrentUser{}, ErrIdentityNotAllowed
 	}
 	queries := sqlc.New(tx)
@@ -104,6 +107,10 @@ func (r *DatabaseIdentityResolver) resolveIn(ctx context.Context, tx pgx.Tx, pro
 		return auth.CurrentUser{}, err
 	}
 	return auth.ReadCurrentUserIn(ctx, tx, row.UserID)
+}
+
+func validIdentityResolverInput(provider RuntimeProvider, claims IdentityClaims) bool {
+	return provider.ID.Valid && claims.Subject != "" && len(claims.Subject) <= maxExternalSubjectBytes && utf8.ValidString(claims.Subject)
 }
 
 // syncOIDCGroupMemberships atomically replaces the current provider/subject's

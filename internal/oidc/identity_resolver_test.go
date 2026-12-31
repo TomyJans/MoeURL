@@ -482,6 +482,34 @@ func TestIdentityResolverRejectsNilPool(t *testing.T) {
 	}
 }
 
+func TestValidIdentityResolverInput(t *testing.T) {
+	validProvider := RuntimeProvider{ID: pgtype.UUID{Valid: true}}
+	resolver := &DatabaseIdentityResolver{}
+	for _, test := range []struct {
+		name     string
+		provider RuntimeProvider
+		claims   IdentityClaims
+		want     bool
+	}{
+		{name: "valid subject", provider: validProvider, claims: IdentityClaims{Subject: "subject"}, want: true},
+		{name: "invalid provider ID", provider: RuntimeProvider{}, claims: IdentityClaims{Subject: "subject"}},
+		{name: "empty subject", provider: validProvider, claims: IdentityClaims{}},
+		{name: "oversized subject", provider: validProvider, claims: IdentityClaims{Subject: strings.Repeat("s", maxExternalSubjectBytes+1)}},
+		{name: "invalid UTF-8 subject", provider: validProvider, claims: IdentityClaims{Subject: string([]byte{0xff})}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validIdentityResolverInput(test.provider, test.claims); got != test.want {
+				t.Fatalf("validIdentityResolverInput() = %t, want %t", got, test.want)
+			}
+			if !test.want {
+				if _, err := resolver.resolveIn(t.Context(), nil, test.provider, test.claims); !errors.Is(err, ErrIdentityNotAllowed) {
+					t.Fatalf("resolveIn() error = %v, want ErrIdentityNotAllowed", err)
+				}
+			}
+		})
+	}
+}
+
 // seedOIDCIdentityTestCatalog creates the built-in group required by provisioning tests.
 func seedOIDCIdentityTestCatalog(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
