@@ -92,6 +92,16 @@ describe('live file and preference UI authority', () => {
     reading.resolve(response({ preference: { config: null, updatedAt: null } }))
     await firstRead; await nextTick()
   })
+  it.each(['empty', 'columnMismatch', 'forbidden'] as const)('reports %s only from the successful current load snapshot', async expected => {
+    const { state, client, ui } = mount(); await stage(state)
+    if (expected === 'forbidden') client.setQueryData(['auth', 'me'], { user: { ...actor, permissions: ['short_link:create', 'domain:use_default'] } })
+    const currentConfig = expected === 'empty' ? null : expected === 'columnMismatch' ? { ...config, columnCount: 2 } : { ...config, columns: { ...config.columns, title: 2 } }
+    vi.stubGlobal('fetch', vi.fn(async () => response({ preference: { config: currentConfig, updatedAt: currentConfig ? version : null } })))
+    await fireEvent.click(ui.getByTestId('csv-preset-load'))
+    await waitFor(() => expect(state.mappingPreference.error.value).toBe(expected))
+    expect(ui.getByTestId('csv-preset-feedback').textContent).toBe(messages.en.csvMappingPreference[expected])
+    expect(ui.queryByTestId('csv-preset-confirmation')).toBeNull()
+  })
   it.each(['save', 'clear'])('reports %s read failure with the original exact draft', async action => {
     const { state, ui } = mount(); vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('PRIVATE_FAILURE') })); await stage(state)
     state.mappingTarget.value = 1; state.draft.value = 'https://example.com/original'

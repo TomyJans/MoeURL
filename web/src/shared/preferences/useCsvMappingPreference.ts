@@ -11,7 +11,7 @@ export function useCsvMappingPreference() {
   const client = useQueryClient(), identity = useAccountIdentity(), coordinator = getBulkWriteCoordinator(client)
   let alive = true, localRevision = 0, readSequence = 0
   let lastContext = coordinator.context(identity.scope.value)
-  const error = shallowRef<'forbidden' | 'conflict' | 'invalid' | 'unknown' | 'read' | null>(null)
+  const error = shallowRef<'forbidden' | 'conflict' | 'invalid' | 'unknown' | 'read' | 'empty' | 'columnMismatch' | null>(null)
   const proposal = shallowRef<{ config: CsvMappingConfig; context: BulkAuthority; localRevision: number; readSequence: number; ticket: ReturnType<typeof coordinator.startRead> } | null>(null)
   const queryKey = computed(() => [...csvMappingPreferenceKey(identity.scope.value.userId), identity.scope.value.epoch])
   const query = useQuery<CsvMappingPreference>({ queryKey, enabled: false, retry: false, staleTime: Infinity })
@@ -121,7 +121,9 @@ export function useCsvMappingPreference() {
     const value = await read()
     if (!current(context, revision) || !coordinator.acceptsRead(ticket, coordinator.context(identity.scope.value))) return null
     if (!value) { error.value ??= 'read'; return null }
-    if (!value.config || value.config.columnCount !== columnCount || !canUseConfig(value.config)) return null
+    if (!value.config) { error.value = 'empty'; return null }
+    if (value.config.columnCount !== columnCount) { error.value = 'columnMismatch'; return null }
+    if (!canUseConfig(value.config)) { error.value = 'forbidden'; return null }
     proposal.value = { config: value.config, context: coordinator.context(identity.scope.value), localRevision, readSequence, ticket }
     return value.config
   }
