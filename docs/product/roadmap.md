@@ -1,5 +1,12 @@
 # 路线图
 
+> 统一开发进度、已实现能力与验证缺口以 [开发进度](development-status.md) 为入口。v0.101 合同已独立复核通过并冻结；R1 原子登录提交源码切片已实现，本轮本地仅完成 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言尚未在 PostgreSQL 执行，完整版本验收未完成。本轮整合输入 PR #524 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`；整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593；本轮修订候选的完整目标 CI、合并、发布和部署仍未验证。下方旧状态均为对应记录时点的历史快照。
+
+
+## v0.101.0 当前实施与验证缺口（2026-12-31）
+
+[本人身份解绑](scope-v0.101.0.md)合同已冻结，R1 原子登录提交切片已实现。解绑／恢复服务、前端与浏览器验收仍待实现。PR #524 本轮整合输入 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`，该候选的 CI attempt 2 已全部 11 项成功；本轮修订候选 CI 和整版交付仍未验证。任务与证据见[计划](../implementation/v0.101.0-plan.md)及[验收](../implementation/v0.101.0-acceptance.md)。下方路线与实施段落保留原记录。
+
 ## 当前实施（2026-12-31，v0.100.0）
 
 [纯 OIDC 账号追加绑定](../product/scope-v0.100.0.md)从 master `9448ee34e351b45505f9dc633abc5b9cc8a8febd` 独立推进。没有本地密码且已有外部身份的账号，可凭近期正常 OIDC 登录生成的准确 Session，在登录后 5 分钟内完成另一个提供商的身份绑定。本地密码账号继续证明当前密码。新流程不要求上游 IdP 强制再次输入凭据，不创建账号、合并身份或变更权限。解绑与替换继续独立规划。本版不依赖进行中的 v0.99.0 CSV 工作树，尚未发布或部署。实现与验证阶段分别见[范围](../product/scope-v0.100.0.md)、[设计](../specs/2026-12-30-v0.100.0-pure-oidc-identity-linking-design.md)、[计划](../implementation/v0.100.0-plan.md)、[任务](../implementation/v0.100.0-tasks.md)与[验收](../implementation/v0.100.0-acceptance.md)。

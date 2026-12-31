@@ -38,7 +38,7 @@ github.com/TomyJan/MoeURL/internal/system/service.go:161.66,163.5
 github.com/TomyJan/MoeURL/internal/system/service.go:212.16,214.3
 github.com/TomyJan/MoeURL/internal/system/service.go:226.16,228.3
 # Resolve's last-seen update can fail only after a successful query; forcing that transition requires a connection-pool race.
-github.com/TomyJan/MoeURL/internal/auth/session.go:89.16,91.3
+github.com/TomyJan/MoeURL/internal/auth/session.go:96.16,98.3
 # User Create password hashing failure; argon2/random failure is an infrastructure branch that is not deterministically triggerable.
 github.com/TomyJan/MoeURL/internal/user/service.go:66.16,68.3
 # Create resolves the actor group key from the FK-backed group row, then re-locks it by key. Group keys are immutable through supported APIs; this no-row race requires direct database key mutation between those reads.
@@ -128,7 +128,7 @@ github.com/TomyJan/MoeURL/internal/oidc/provider_service.go:401.16,403.3
 
 # net/mail has already accepted and normalized a complete mailbox above, so
 # the separator guard is defensive for parser-contract changes.
-github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:176.35,178.3
+github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go:191.35,193.3
 # The typed ID-token claim decode succeeded immediately before this optional
 # raw-claim decode. A second decode failure is a defensive library-contract
 # path with no independent application input.

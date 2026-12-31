@@ -33,69 +33,84 @@ func NewDatabaseIdentityResolver(pool *pgxpool.Pool) *DatabaseIdentityResolver {
 
 // ResolveOrCreate reuses a bound user or provisions one standard user for an allowed first login.
 func (r *DatabaseIdentityResolver) ResolveOrCreate(ctx context.Context, provider RuntimeProvider, claims IdentityClaims) (auth.CurrentUser, error) {
-	if r == nil || r.pool == nil || !provider.ID.Valid || claims.Subject == "" || len(claims.Subject) > maxExternalSubjectBytes || !utf8.ValidString(claims.Subject) {
+	if r == nil || r.pool == nil {
+		return auth.CurrentUser{}, ErrIdentityNotAllowed
+	}
+	if !validIdentityResolverInput(provider, claims) {
 		return auth.CurrentUser{}, ErrIdentityNotAllowed
 	}
 	var result auth.CurrentUser
 	err := appdb.WithAuditTx(ctx, r.pool, "", func(tx pgx.Tx) error {
-		queries := sqlc.New(tx)
-		lockedProvider, err := queries.GetEnabledOIDCProviderForUpdateByKey(ctx, provider.Key)
-		if err != nil || !sameUUID(lockedProvider.ID, provider.ID) || lockedProvider.IssuerUrl != provider.IssuerURL || lockedProvider.ClientID != provider.ClientID || !sameProviderVersion(lockedProvider.UpdatedAt, provider.UpdatedAt) {
-			return ErrLoginFailed
-		}
-		lockedMapping, err := decodeGroupMapping(lockedProvider.GroupMapping)
-		if err != nil || !reflect.DeepEqual(lockedMapping, provider.GroupMapping) {
-			return ErrLoginFailed
-		}
-		lockKey := uuid.UUID(provider.ID.Bytes).String() + ":" + claims.Subject
-		if err := queries.LockExternalIdentityKey(ctx, lockKey); err != nil {
-			return err
-		}
-		row, err := queries.GetExternalIdentityUser(ctx, sqlc.GetExternalIdentityUserParams{ProviderID: provider.ID, Subject: claims.Subject})
-		if err == nil {
-			if row.Status != "active" || row.DeletedAt.Valid {
-				return ErrUserDisabled
-			}
-			var lockedUserID uuid.UUID
-			if err := tx.QueryRow(ctx, `select id from app_user where id = $1 for update`, row.UserID).Scan(&lockedUserID); err != nil {
-				return err
-			}
-			if err := queries.TouchExternalIdentity(ctx, sqlc.TouchExternalIdentityParams{ProviderID: provider.ID, Subject: claims.Subject}); err != nil {
-				return err
-			}
-			if err := syncOIDCGroupMemberships(ctx, queries, provider, claims); err != nil {
-				return err
-			}
-			result, err = auth.ReadCurrentUserIn(ctx, tx, row.UserID)
-			return err
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if !firstLoginAllowed(claims, provider.AllowedEmailDomains) {
-			return ErrIdentityNotAllowed
-		}
-		userID := uuid.New()
-		username := externalUsername(provider.Key, claims.Subject)
-		nickname := externalNickname(provider.DisplayName, claims)
-		createdID, err := queries.CreateOIDCUser(ctx, sqlc.CreateOIDCUserParams{ID: uuidToPGUUID(userID), Username: username, Nickname: nickname})
-		if err != nil {
-			return err
-		}
-		if err := queries.CreateExternalIdentity(ctx, sqlc.CreateExternalIdentityParams{ProviderID: provider.ID, Subject: claims.Subject, UserID: createdID}); err != nil {
-			return err
-		}
-		row, err = queries.GetExternalIdentityUser(ctx, sqlc.GetExternalIdentityUserParams{ProviderID: provider.ID, Subject: claims.Subject})
-		if err != nil {
-			return err
-		}
-		if err := syncOIDCGroupMemberships(ctx, queries, provider, claims); err != nil {
-			return err
-		}
-		result, err = auth.ReadCurrentUserIn(ctx, tx, row.UserID)
+		var err error
+		result, err = r.resolveIn(ctx, tx, provider, claims)
 		return err
 	})
 	return result, err
+}
+
+// resolveIn retains binding and account locks in the caller transaction.
+func (r *DatabaseIdentityResolver) resolveIn(ctx context.Context, tx pgx.Tx, provider RuntimeProvider, claims IdentityClaims) (auth.CurrentUser, error) {
+	if !validIdentityResolverInput(provider, claims) {
+		return auth.CurrentUser{}, ErrIdentityNotAllowed
+	}
+	queries := sqlc.New(tx)
+	lockedProvider, err := queries.GetEnabledOIDCProviderForUpdateByKey(ctx, provider.Key)
+	if err != nil || !sameUUID(lockedProvider.ID, provider.ID) || lockedProvider.IssuerUrl != provider.IssuerURL || lockedProvider.ClientID != provider.ClientID || !sameProviderVersion(lockedProvider.UpdatedAt, provider.UpdatedAt) {
+		return auth.CurrentUser{}, ErrLoginFailed
+	}
+	lockedMapping, err := decodeGroupMapping(lockedProvider.GroupMapping)
+	if err != nil || !reflect.DeepEqual(lockedMapping, provider.GroupMapping) {
+		return auth.CurrentUser{}, ErrLoginFailed
+	}
+	lockKey := uuid.UUID(provider.ID.Bytes).String() + ":" + claims.Subject
+	if err := queries.LockExternalIdentityKey(ctx, lockKey); err != nil {
+		return auth.CurrentUser{}, err
+	}
+	row, err := queries.GetExternalIdentityUser(ctx, sqlc.GetExternalIdentityUserParams{ProviderID: provider.ID, Subject: claims.Subject})
+	if err == nil {
+		if row.Status != "active" || row.DeletedAt.Valid {
+			return auth.CurrentUser{}, ErrUserDisabled
+		}
+		var lockedUserID uuid.UUID
+		if err := tx.QueryRow(ctx, `select id from app_user where id = $1 for update`, row.UserID).Scan(&lockedUserID); err != nil {
+			return auth.CurrentUser{}, err
+		}
+		if err := queries.TouchExternalIdentity(ctx, sqlc.TouchExternalIdentityParams{ProviderID: provider.ID, Subject: claims.Subject}); err != nil {
+			return auth.CurrentUser{}, err
+		}
+		if err := syncOIDCGroupMemberships(ctx, queries, provider, claims); err != nil {
+			return auth.CurrentUser{}, err
+		}
+		return auth.ReadCurrentUserIn(ctx, tx, row.UserID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return auth.CurrentUser{}, err
+	}
+	if !firstLoginAllowed(claims, provider.AllowedEmailDomains) {
+		return auth.CurrentUser{}, ErrIdentityNotAllowed
+	}
+	userID := uuid.New()
+	username := externalUsername(provider.Key, claims.Subject)
+	nickname := externalNickname(provider.DisplayName, claims)
+	createdID, err := queries.CreateOIDCUser(ctx, sqlc.CreateOIDCUserParams{ID: uuidToPGUUID(userID), Username: username, Nickname: nickname})
+	if err != nil {
+		return auth.CurrentUser{}, err
+	}
+	if err := queries.CreateExternalIdentity(ctx, sqlc.CreateExternalIdentityParams{ProviderID: provider.ID, Subject: claims.Subject, UserID: createdID}); err != nil {
+		return auth.CurrentUser{}, err
+	}
+	row, err = queries.GetExternalIdentityUser(ctx, sqlc.GetExternalIdentityUserParams{ProviderID: provider.ID, Subject: claims.Subject})
+	if err != nil {
+		return auth.CurrentUser{}, err
+	}
+	if err := syncOIDCGroupMemberships(ctx, queries, provider, claims); err != nil {
+		return auth.CurrentUser{}, err
+	}
+	return auth.ReadCurrentUserIn(ctx, tx, row.UserID)
+}
+
+func validIdentityResolverInput(provider RuntimeProvider, claims IdentityClaims) bool {
+	return provider.ID.Valid && claims.Subject != "" && len(claims.Subject) <= maxExternalSubjectBytes && utf8.ValidString(claims.Subject)
 }
 
 // syncOIDCGroupMemberships atomically replaces the current provider/subject's

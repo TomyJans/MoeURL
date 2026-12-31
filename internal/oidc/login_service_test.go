@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -349,7 +350,7 @@ func TestValidateEnabledProviderRuntimeRejectsCorruptedRows(t *testing.T) {
 
 // TestNewLoginServiceUsesProductionDefaults verifies the exported constructor establishes bounded state.
 func TestNewLoginServiceUsesProductionDefaults(t *testing.T) {
-	service := NewLoginService(nil, &protocolStub{}, &identityResolverStub{}, &sessionCreatorStub{}, testSecretBox(t), "https://links.example.com/")
+	service := NewLoginService(nil, &protocolStub{}, &atomicLoginProbe{}, testSecretBox(t), "https://links.example.com/")
 	if service.store == nil || service.random == nil || service.publicBaseURL != "https://links.example.com" {
 		t.Fatalf("production login service = %#v", service)
 	}
@@ -503,4 +504,67 @@ func (s *sessionCreatorStub) Create(_ context.Context, userID string) (auth.Sess
 	s.calls++
 	s.userID = userID
 	return s.session, s.err
+}
+
+// TestLoginServiceCallbackUsesAtomicLoginCommit requires the callback to delegate
+// identity resolution and session persistence to one transaction-owning port.
+func TestLoginServiceCallbackUsesAtomicLoginCommit(t *testing.T) {
+	fixture := newCallbackFixture(t)
+	commit := &atomicLoginProbe{session: auth.Session{ID: "atomic-session", UserID: "user-id"}}
+	service := newAtomicLoginService(fixture.store, fixture.protocol, commit, fixture.service.secrets, "https://links.example.com", nil)
+	service.now = fixture.service.now
+	result, err := service.Callback(t.Context(), "company", "code", fixture.state, fixture.browserBinding)
+	if err != nil || result.Session.ID != "atomic-session" || commit.calls != 1 {
+		t.Fatalf("atomic login commit: result=%#v calls=%d err=%v", result, commit.calls, err)
+	}
+}
+
+func TestLoginServiceCallbackRejectsMissingCommitter(t *testing.T) {
+	fixture := newCallbackFixture(t)
+	fixture.service.committer = nil
+	if _, err := fixture.service.Callback(t.Context(), "company", "code", fixture.state, fixture.browserBinding); !errors.Is(err, ErrLoginFailed) {
+		t.Fatalf("missing committer error = %v", err)
+	}
+}
+
+type atomicLoginProbe struct {
+	session auth.Session
+	calls   int
+}
+
+func (p *atomicLoginProbe) CommitLogin(context.Context, RuntimeProvider, IdentityClaims) (auth.Session, error) {
+	p.calls++
+	return p.session, nil
+}
+
+func (p *atomicLoginProbe) ResolveOrCreate(context.Context, RuntimeProvider, IdentityClaims) (auth.CurrentUser, error) {
+	return auth.CurrentUser{}, errors.New("callback used separate identity resolution")
+}
+
+func (p *atomicLoginProbe) Create(context.Context, string) (auth.Session, error) {
+	return auth.Session{}, errors.New("callback used separate session creation")
+}
+
+// legacyLoginCommitter keeps the resolver-only test seam isolated from production assembly.
+type legacyLoginCommitter struct {
+	identities IdentityResolver
+	sessions   SessionCreator
+}
+
+func (c legacyLoginCommitter) CommitLogin(ctx context.Context, provider RuntimeProvider, claims IdentityClaims) (auth.Session, error) {
+	user, err := c.identities.ResolveOrCreate(ctx, provider, claims)
+	if err != nil {
+		return auth.Session{}, err
+	}
+	return c.sessions.Create(ctx, user.ID)
+}
+
+// SessionCreator persists a local MoeURL session.
+type SessionCreator interface {
+	Create(context.Context, string) (auth.Session, error)
+}
+
+// newLoginService retains legacy unit fixtures solely in the test binary.
+func newLoginService(store loginStore, protocol Protocol, identities IdentityResolver, sessions SessionCreator, secrets *SecretBox, publicBaseURL string, random io.Reader) *LoginService {
+	return newAtomicLoginService(store, protocol, legacyLoginCommitter{identities: identities, sessions: sessions}, secrets, publicBaseURL, random)
 }

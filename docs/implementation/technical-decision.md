@@ -1,5 +1,12 @@
 # 技术选型决策
 
+> 统一开发进度、已实现能力与验证缺口以 [开发进度](../product/development-status.md) 为入口。v0.101 合同已独立复核通过并冻结；R1 原子登录提交源码切片已实现，本轮本地仅完成 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言尚未在 PostgreSQL 执行，完整版本验收未完成。本轮整合输入 PR #524 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`；整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593；本轮修订候选的完整目标 CI、合并、发布和部署仍未验证。下方旧状态均为对应记录时点的历史快照。
+
+
+## v0.101.0 当前实施与验证缺口（2026-12-31）
+
+[本人解绑技术草案](../superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)比较事务内最终 Session 插入、独立提交时复核不可复用身份代次和账号凭据代次。c9 独立复核通过 R1–R3／P2，发现无记录 recover 重试会迟到撤销新 Session。本轮保留 R1-A 唯一 CommitLogin 在 resolver 事务内最终插入 Session，复用随机源／TTL 与 SQLC，不新增 schema 代次。P1 增加一张 pending／completed 恢复记录表，prepare 无凭据副作用，首次 execute 原子撤 owner 全部 Session 与完成回执，同 ID 重放不再次撤销。缺失及过期 ID 不重建，未知请求需新显式 prepare／execute。全部响应不写登录 Cookie。共享内存门禁覆盖 unlink／link start／改密并跨卸载保留原 unknown。合同已冻结并通过独立设计复核。R1 CommitLogin 生产源码切片已实现，相关非数据库轻量与编译证据见 v0.101 验收第 10 节；解绑与恢复服务未实现，PostgreSQL 验证仍缺失。
+
 ## v0.99.0 单份 CSV 位置预设设计
 
 在准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1` 上冻结正式合同，Task 1 已独立审查并本地提交。选择本人单份无名称预设，复用八字段本地投影和原 parser，GET 只读快照，显式确认载入只替换控件。Task 2 已新增独立 typed 表，避免与语言／主题偏好共用版本。完整当前账号与排序组锁保证授权快照，实际变化使用 5 秒 WithAuditTx 及固定 csv_mapping_preference 字段审计。严格 DTO 在 handler 拒绝键与数字格式异常，service 再检查完整配置、当前权限与版本。SQLC 使用锁定 v1.30.0 官方缓存源码执行生成，第二轮 43 个生成文件逐项零漂移。后续共享账号协调器独立于查询和组件存活，保存／清除与创建写入同步互斥，普通 GET 始终只读，当前同账号传输终态后只以显式 recover POST 建立服务端版本屏障并恢复快照。屏障在完整授权及锁序内保留届时配置、强推进 CAS 版本并写同一固定审计，无行建立空配置版本行，普通保存与清除 no-op 保持，Task 3–5 尚未实现。原创建 unknown 的同 UUID/payload 重试及显式放弃保持。无新增权限或依赖。细节见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。

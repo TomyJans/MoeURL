@@ -453,6 +453,23 @@ func TestFirstLoginAllowedRejectsMalformedAddresses(t *testing.T) {
 	}
 }
 
+// TestExternalUsernamePreservesProviderNamespace verifies stable pseudonymous names and provider separation.
+func TestExternalUsernamePreservesProviderNamespace(t *testing.T) {
+	const subject = "stable-subject"
+	got := externalUsername("company", subject)
+	if got != externalUsername("company", subject) || !strings.HasPrefix(got, "oidc-company-") || len(got) != len("oidc-company-")+20 {
+		t.Fatalf("unexpected stable username %q", got)
+	}
+	if strings.Contains(got, subject) || got == externalUsername("other", subject) || got == externalUsername("company", "another-subject") {
+		t.Fatal("external username lost subject privacy or namespace separation")
+	}
+	for _, r := range strings.TrimPrefix(got, "oidc-company-") {
+		if (r < 'a' || r > 'z') && (r < '2' || r > '7') {
+			t.Fatalf("username suffix contains non-base32 character %q", r)
+		}
+	}
+}
+
 // TestExternalNicknameUsesSafeFallbacksAndRuneBounds verifies claim presentation never exceeds the user schema.
 func TestExternalNicknameUsesSafeFallbacksAndRuneBounds(t *testing.T) {
 	for _, test := range []struct {
@@ -479,6 +496,34 @@ func TestExternalNicknameUsesSafeFallbacksAndRuneBounds(t *testing.T) {
 func TestIdentityResolverRejectsNilPool(t *testing.T) {
 	if _, err := NewDatabaseIdentityResolver(nil).ResolveOrCreate(t.Context(), RuntimeProvider{ID: pgtype.UUID{Valid: true}}, IdentityClaims{Subject: "subject"}); !errors.Is(err, ErrIdentityNotAllowed) {
 		t.Fatalf("nil pool error = %v", err)
+	}
+}
+
+func TestValidIdentityResolverInput(t *testing.T) {
+	validProvider := RuntimeProvider{ID: pgtype.UUID{Valid: true}}
+	resolver := &DatabaseIdentityResolver{}
+	for _, test := range []struct {
+		name     string
+		provider RuntimeProvider
+		claims   IdentityClaims
+		want     bool
+	}{
+		{name: "valid subject", provider: validProvider, claims: IdentityClaims{Subject: "subject"}, want: true},
+		{name: "invalid provider ID", provider: RuntimeProvider{}, claims: IdentityClaims{Subject: "subject"}},
+		{name: "empty subject", provider: validProvider, claims: IdentityClaims{}},
+		{name: "oversized subject", provider: validProvider, claims: IdentityClaims{Subject: strings.Repeat("s", maxExternalSubjectBytes+1)}},
+		{name: "invalid UTF-8 subject", provider: validProvider, claims: IdentityClaims{Subject: string([]byte{0xff})}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validIdentityResolverInput(test.provider, test.claims); got != test.want {
+				t.Fatalf("validIdentityResolverInput() = %t, want %t", got, test.want)
+			}
+			if !test.want {
+				if _, err := resolver.resolveIn(t.Context(), nil, test.provider, test.claims); !errors.Is(err, ErrIdentityNotAllowed) {
+					t.Fatalf("resolveIn() error = %v, want ErrIdentityNotAllowed", err)
+				}
+			}
+		})
 	}
 }
 

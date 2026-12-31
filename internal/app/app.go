@@ -275,8 +275,8 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		deps.UserGroupDomainDefault = usergroup.NewDomainDefaultService(pool)
 
 		if oidcConfigured {
-			identityResolver := oidc.NewDatabaseIdentityResolver(pool)
-			loginService := oidc.NewLoginService(pool, oidc.NewStandardProtocol(oidcHTTPClient), identityResolver, sessionService, secretBox, cfg.PublicBaseURL)
+			loginCommitter := oidc.NewDatabaseLoginCommitter(pool, sessionService)
+			loginService := oidc.NewLoginService(pool, oidc.NewStandardProtocol(oidcHTTPClient), loginCommitter, secretBox, cfg.PublicBaseURL)
 			deps.OIDCLogin = loginService
 			backgroundCancel, backgroundDone = startBackgroundTasks(
 				func(ctx context.Context) { runAuditCleanup(insightService, ctx, auditCleanupInterval, logger) },
