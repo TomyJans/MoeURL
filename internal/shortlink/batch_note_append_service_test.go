@@ -27,6 +27,12 @@ func batchNoteAppendInput(preview shortlink.BatchNoteAppendPreviewResult, note, 
 // TestBatchNoteAppendPreservesOldTextAndReplaysReceipt checks ordered append, two-version stability, audit and request idempotency.
 func TestBatchNoteAppendPreservesOldTextAndReplaysReceipt(t *testing.T) {
 	pool, service, _, owner, selected := batchNoteFixture(t)
+	// Keep the audit metadata collision deterministic instead of relying on a random UUID.
+	fixedID := "d8cadded-5d84-4b78-ba80-c2222a7c1dc9"
+	var fixedUpdatedAt time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `update short_link set id=$2 where id=$1 returning updated_at`, selected.Items[2].ID, fixedID).Scan(&fixedUpdatedAt))
+	selected.Items[2].ID = fixedID
+	selected.Items[2].ExpectedUpdatedAt = fixedUpdatedAt.UTC().Format(time.RFC3339Nano)
 	beforePreview := batchTagsSnapshot(t, pool)
 	previewInput := shortlink.BatchNoteAppendPreviewInput{Items: selected.Items, Note: " \r\nadded\t "}
 	preview, err := service.PreviewOwnNoteAppend(t.Context(), owner, previewInput)
@@ -72,9 +78,11 @@ func TestBatchNoteAppendPreservesOldTextAndReplaysReceipt(t *testing.T) {
 	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from audit_log where actor_id=$1 and changed_fields=array['note']`, owner.ID).Scan(&auditCount))
 	require.Equal(t, 3, auditCount)
 	var auditBody string
-	require.NoError(t, pool.QueryRow(t.Context(), `select jsonb_agg(to_jsonb(a))::text from audit_log a`).Scan(&auditBody))
-	require.NotContains(t, auditBody, "private-canary")
-	require.NotContains(t, auditBody, "added")
+	require.NoError(t, pool.QueryRow(t.Context(), `select jsonb_agg(to_jsonb(a) - 'actor_id' - 'resource_id')::text from audit_log a`).Scan(&auditBody))
+	// UUID metadata can contain note substrings. All remaining audit fields must exclude note content.
+	for _, secret := range []string{"private-canary", "猫😀", "\ufeff", "added"} {
+		require.NotContains(t, auditBody, secret)
+	}
 	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from short_link_note_append_batch where actor_id=$1 and request_id=$2`, owner.ID, requestID).Scan(&receiptCount))
 	require.Equal(t, 1, receiptCount)
 	require.NoError(t, pool.QueryRow(t.Context(), `select request_hash from short_link_note_append_batch where actor_id=$1 and request_id=$2`, owner.ID, requestID).Scan(&requestHash))
