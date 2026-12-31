@@ -1,5 +1,9 @@
 # 技术选型决策
 
+## v0.101.0 技术方案比较（2026-12-31，未冻结）
+
+[本人解绑技术草案](../superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)比较事务内最终 Session 插入、独立提交时复核不可复用身份代次和账号凭据代次。草案倾向最小事务协作，尚未决定端口或 schema。不得在解绑提交后由旧身份解析结果建立原账号有效 Session。策略、Provider、identity advisory、用户和 Session 的显式／隐式锁、恢复入口与浏览器 unknown 均须 R1–R4 独立裁决。PR #522/#523 集成后重核源码，当前没有生产实现或已冻结技术决策，也不改变下方既有基线。
+
 ## v0.99.0 单份 CSV 位置预设设计
 
 在准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1` 上冻结正式合同，Task 1 已独立审查并本地提交。选择本人单份无名称预设，复用八字段本地投影和原 parser，GET 只读快照，显式确认载入只替换控件。Task 2 已新增独立 typed 表，避免与语言／主题偏好共用版本。完整当前账号与排序组锁保证授权快照，实际变化使用 5 秒 WithAuditTx 及固定 csv_mapping_preference 字段审计。严格 DTO 在 handler 拒绝键与数字格式异常，service 再检查完整配置、当前权限与版本。SQLC 使用锁定 v1.30.0 官方缓存源码执行生成，第二轮 43 个生成文件逐项零漂移。后续共享账号协调器独立于查询和组件存活，保存／清除与创建写入同步互斥，普通 GET 始终只读，当前同账号传输终态后只以显式 recover POST 建立服务端版本屏障并恢复快照。屏障在完整授权及锁序内保留届时配置、强推进 CAS 版本并写同一固定审计，无行建立空配置版本行，普通保存与清除 no-op 保持，Task 3–5 尚未实现。原创建 unknown 的同 UUID/payload 重试及显式放弃保持。无新增权限或依赖。细节见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。

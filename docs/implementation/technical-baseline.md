@@ -1,5 +1,9 @@
 # 技术基线
 
+## v0.101.0 拟议契约（2026-12-31，未冻结）
+
+[本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)建议在既有目录增加顶层 `canUnlink`，新增 `POST /api/v1/account/oidc/{providerKey}/unlink`，只接收当前密码并沿用准确本人 header、严格 JSON、统一业务码与 no-store。建议要求真实本地登录策略启用，并原子删除目标身份、清理该来源自动组、撤销本人全部 Session 和记录审计。接口、错误码、锁序及 Session 最终提交均未冻结，R1–R4 和在途 PR 集成核对完成前不得作为实现合同。本轮仅修改文档，没有新增运行时 API、SQL、migration、依赖或测试结果。下方既有基线保持原归属。
+
 ## v0.99.0 CSV 映射预设合同
 
 Task 1 正式设计已独立审查并以 `3b82ba73` 本地提交，Task 2 后端及显式恢复屏障已通过本地门禁与源码独立复审，准确新 head 的目标 CI 与远端复审单独取证。GET /api/v1/user/csv-mapping-preference 与 POST /api/v1/user/csv-mapping-preference/update 请求使用必填单值 X-MoeURL-Expected-User-ID，POST 严格 config/expectedUpdatedAt，正文上限 8192 字节。统一 envelope 的 data 为 {preference:{config,updatedAt}}，所有响应 no-store。配置只含 schemaVersion=1、columnCount 1–8 和八个固定索引，target 必填、范围内且唯一，拒未知／重复／缺键及非 JSON 整数字面量。

@@ -1,5 +1,11 @@
 # MoeURL 文档中心
 
+## v0.101.0 设计准备（2026-12-31，未冻结）
+
+[本地密码账号自助解绑 OIDC 身份](product/scope-v0.101.0.md)仅建立文档草案，基于准确 master `f9574ab553250cacc03ffa720c3301e8326d815c`。建议要求当前本地登录启用、本人证明当前密码，单次删除一个身份及其自动组来源，并原子撤销本人全部 Session。正常 OIDC 登录最终 Session 创建、锁序、严格接口和浏览器未知结果处理仍待 R1–R4 独立裁决。PR #522/#523 正常集成后须重核准确基线与版本占用，再审查冻结。当前没有功能实现或本版门禁证据，历史缺口保留原记录。
+
+[规格](specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)、[技术设计](superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)、[计划](implementation/v0.101.0-plan.md)、[任务](implementation/v0.101.0-tasks.md)和[验收](implementation/v0.101.0-acceptance.md)分别记录建议、比较、步骤和实际证据。下方既有段落保留各自历史快照。
+
 ## 本分支集成状态（2026-12-31）
 
 [PR #518](https://github.com/TomyJans/MoeURL/pull/518) 的准确候选 `a089db76b10761e77a277e0f78412756039d7831` 在 [CI 52785615584](https://github.com/TomyJans/MoeURL/actions/runs/52785615584) attempt 2 全部 11 项成功，单次实际 `--workers=4` E2E 为 586/586，已正常 squash 合并为 `f4ae34450e6fabae14f51c937ef22ac7c783af6d`。其 parent `c53b04401937dc359083bcd0b008b7b1f60e1f33` 为 PR #520 的 vue-i18n 11.7.1 更新，本分支保留该依赖及锁文件。Recover 修复 `cb77ca8d41dcc3465a9b4c3302f985c8d5f962fa` 已有效 GPG 签名推送，CodeRabbit 对该准确 head 完成审查且无新增 finding。本次普通合并后的准确候选须重新取得 CI 与审查，记录建立时的 [master push CI 52893383721](https://github.com/TomyJans/MoeURL/actions/runs/52893383721) 仍在运行。旧 master 的失败、各候选与本地证据保留原归属，详见[维护记录](implementation/master-oidc-e2e-navigation-maintenance.md)和下方版本记录。未发布或部署。

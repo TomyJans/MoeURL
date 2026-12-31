@@ -1,5 +1,9 @@
 # MoeURL 产品总览
 
+## v0.101.0 产品建议（2026-12-31，未冻结）
+
+[本人解绑草案](scope-v0.101.0.md)建议允许已有可用本地密码入口的本人，证明当前密码后移除一个 OIDC 身份。身份、该来源自动组、全部 Session 和审计保持原子性，原账号与资源保留。纯 OIDC 解绑、替换与合并继续排除。本地登录启用限制、全部设备退出及恢复边界尚待独立审查，PR #522/#523 集成后重核并冻结。此处仅记录产品建议，没有新增已实现能力。下方版本保留各自快照。
+
 ## 本分支集成状态（2026-12-31）
 
 [PR #518](https://github.com/TomyJans/MoeURL/pull/518) 的准确候选 `a089db76b10761e77a277e0f78412756039d7831` 在 [CI 52785615584](https://github.com/TomyJans/MoeURL/actions/runs/52785615584) attempt 2 全部 11 项成功，单次实际 `--workers=4` E2E 为 586/586，已正常 squash 合并为 `f4ae34450e6fabae14f51c937ef22ac7c783af6d`。其 parent `c53b04401937dc359083bcd0b008b7b1f60e1f33` 为 PR #520 的 vue-i18n 11.7.1 更新，本分支保留该依赖及锁文件。Recover 修复 `cb77ca8d41dcc3465a9b4c3302f985c8d5f962fa` 已有效 GPG 签名推送，CodeRabbit 对该准确 head 完成审查且无新增 finding。本次普通合并后的准确候选须重新取得 CI 与审查，记录建立时的 [master push CI 52893383721](https://github.com/TomyJans/MoeURL/actions/runs/52893383721) 仍在运行。旧 master 的失败、各候选与本地证据保留原归属，详见[维护记录](../implementation/master-oidc-e2e-navigation-maintenance.md)和下方版本记录。未发布或部署。
