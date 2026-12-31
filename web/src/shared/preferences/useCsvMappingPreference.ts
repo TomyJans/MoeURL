@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, toRef } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { me, type UserResponse } from '@/entities/auth/api'
 import { ApiClientError } from '@/shared/api/client'
@@ -15,8 +15,9 @@ export function useCsvMappingPreference() {
   const proposal = shallowRef<{ config: CsvMappingConfig; context: BulkAuthority; localRevision: number; readSequence: number; ticket: ReturnType<typeof coordinator.startRead> } | null>(null)
   const queryKey = computed(() => [...csvMappingPreferenceKey(identity.scope.value.userId), identity.scope.value.epoch])
   const query = useQuery<CsvMappingPreference>({ queryKey, enabled: false, retry: false, staleTime: Infinity })
-  const operation = computed(() => coordinator.entry(identity.scope.value.userId).value)
-  const recovery = computed(() => coordinator.recovery(identity.scope.value.userId).value)
+  // Getter refs forward shared invalidations while preserving operation and ticket identity.
+  const operation = toRef(() => coordinator.entry(identity.scope.value.userId).value)
+  const recovery = toRef(() => coordinator.recovery(identity.scope.value.userId).value)
   function canRead() {
     const user = client.getQueryData<UserResponse>(['auth', 'me'])?.user
     return client.getQueryState(['auth', 'me'])?.status === 'success' && !!user?.id && user.group !== 'guest' && user.username !== 'guest'
