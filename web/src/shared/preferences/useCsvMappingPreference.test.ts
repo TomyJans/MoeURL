@@ -55,6 +55,20 @@ it('keeps a failed local auth refresh out of the shared auth query state', async
   expect(client.getQueryState(['auth', 'me'])?.status).toBe('success')
   expect(client.getQueryData(['auth', 'me'])).toEqual({ user: actor })
 })
+it.each([false, true])('does not overwrite a newer same-account nickname after unmount=%s', async disposed => {
+  const refreshing = createDeferred<Response>(), entered = createDeferred<void>()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me')) { entered.resolve(); return refreshing.promise }
+    return response(null, 120001)
+  }))
+  const { state, client, unmount } = mount()
+  await state.read(); await entered.promise
+  if (disposed) unmount()
+  client.setQueryData(['auth', 'me'], { user: { ...actor, nickname: 'newer nickname' } })
+  refreshing.resolve(response({ user: { ...actor, nickname: 'stale nickname' } })); await setImmediate()
+  expect(client.getQueryData<{ user: typeof actor }>(['auth', 'me'])?.user.nickname).toBe('newer nickname')
+  expect(client.getQueryState(['auth', 'me'])?.status).toBe('success')
+})
 it.each(['inFlight', 'unknown'] as const)('preserves %s across local retirement, disposal and reconstruction with no extra writes', async phase => {
   const deferred = createDeferred<Response>()
   const fetcher = vi.fn(() => deferred.promise); vi.stubGlobal('fetch', fetcher)

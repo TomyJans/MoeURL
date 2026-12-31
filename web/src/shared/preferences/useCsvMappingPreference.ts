@@ -1,14 +1,29 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, toRef } from 'vue'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { me, type UserResponse } from '@/entities/auth/api'
 import { ApiClientError } from '@/shared/api/client'
 import { csvMappingConfigSchema, csvMappingPreferenceKey, CsvMappingPreferenceUnknownError, getCsvMappingPreference, updateCsvMappingPreference, recoverCsvMappingPreference, type CsvMappingConfig, type CsvMappingPreference } from '@/entities/user/csv-mapping-preference'
 import { useAccountIdentity } from './useAccountPreferences'
 import { getBulkWriteCoordinator, type BulkAuthority } from './csvMappingCoordinator'
 
+const authCacheGenerations = new WeakMap<QueryClient, { value: number }>()
+/** Tracks successful auth-cache writes independently of component lifetime. */
+function authCacheGeneration(client: QueryClient) {
+  let tracker = authCacheGenerations.get(client)
+  if (!tracker) {
+    tracker = { value: 0 }
+    authCacheGenerations.set(client, tracker)
+    client.getQueryCache().subscribe(event => {
+      if (event.type === 'updated' && event.query.queryKey[0] === 'auth' && event.query.queryKey[1] === 'me' && event.action.type === 'success') tracker!.value++
+    })
+  }
+  return tracker
+}
+
 /** Supplies explicit owner reads and shared write safety without hydrating a local mapping. */
 export function useCsvMappingPreference() {
   const client = useQueryClient(), identity = useAccountIdentity(), coordinator = getBulkWriteCoordinator(client)
+  const authGeneration = authCacheGeneration(client)
   let alive = true, localRevision = 0, readSequence = 0
   let lastContext = coordinator.context(identity.scope.value)
   const error = shallowRef<'forbidden' | 'conflict' | 'invalid' | 'unknown' | 'read' | 'empty' | 'columnMismatch' | null>(null)
@@ -46,9 +61,10 @@ export function useCsvMappingPreference() {
         : failure instanceof ApiClientError && failure.code === 100001 ? 'invalid' : writing ? 'unknown' : 'read'
     if (error.value === 'forbidden') {
       retire()
+      const generation = authGeneration.value
       // Publish only a successful current-identity refresh, independently of this component.
       void me().then(value => {
-        if (identity.isCurrent(context.scope) && coordinator.isCurrent(context, identity.scope.value)) client.setQueryData(['auth', 'me'], value)
+        if (identity.isCurrent(context.scope) && coordinator.isCurrent(context, identity.scope.value) && generation === authGeneration.value) client.setQueryData(['auth', 'me'], value)
       }).catch(() => undefined)
     }
   }
