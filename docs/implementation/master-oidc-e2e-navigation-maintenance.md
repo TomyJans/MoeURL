@@ -30,3 +30,11 @@ PR #517 的准确候选 `23c29df1d0d67860f4593df58cab58f2b0f9a8ac` 在 [CI 52769
 ## 4. 交付边界
 
 准确修复候选的独立审查、PR CI、正常合并和新 master CI 分别按提交 SHA 留证。上述本地结果不替代这些门禁。没有发布或部署。
+
+## 5. 后续准确候选与正常合并（2026-12-31）
+
+上述第 1 至 4 节保留维护建立时的失败与本地验证快照。准确候选 `a089db76b10761e77a277e0f78412756039d7831` 经独立冻结复审提交，GPG 实际解锁超时后仅当次使用不签名回退，签名状态为 N，全局签名配置保持 true。其 [CI 52785615584](https://github.com/TomyJans/MoeURL/actions/runs/52785615584) attempt 2 已完成全部 11 项成功，E2E job `163737607467` 日志显示单次 `pnpm test:e2e --workers=4`、586 tests using 4 workers、586 passed（27.0 分钟）。这项新证据属于 a089db76，不能改写准确 master 52e3e935 的 585/586 历史失败。
+
+[PR #518](https://github.com/TomyJans/MoeURL/pull/518) 已正常 squash 合并为 `f4ae34450e6fabae14f51c937ef22ac7c783af6d`，parent 为 `c53b04401937dc359083bcd0b008b7b1f60e1f33`。中间的 [PR #520](https://github.com/TomyJans/MoeURL/pull/520) 只更新 web/package.json 与 pnpm-lock.yaml，将 vue-i18n 及相应 intlify 组合从 11.6.0 升至 11.7.1，没有后端或 SQL 改动。记录建立时，准确合并提交的 [master push CI 52893383721](https://github.com/TomyJans/MoeURL/actions/runs/52893383721) 仍在运行，不能以候选的结果替代。
+
+PR #519 通过普通 merge 继承上述依赖、OIDC 导航测试和维护文档。其 Recover 源码及 SQL 保持原冻结内容，三份产品入口文档合并保留双方有效段落并补记当前状态。PR #518 工作树的三份 CSV 导出未提交诊断未进入任一此次合并内容。未发布或部署。
