@@ -1,5 +1,8 @@
 # 技术选型决策
 
+> v0.101 合同已在 ee3e0b4a 独立审查通过，无阻塞 P1／P2；owner-scoped lookup 属于非阻塞补订。当前分支已正常合入 #522 对应 master `fb05812f6e877fc38febb211498dcb082fa3665d`，集成后 DTO、调用图与锁序重核正在进行。#523 UI 核对独立保留，不是 R1 准备前置。以下既有段落保留历史快照，未取得本版功能、本地门禁或 CI 证据。
+
+
 ## v0.101.0 技术方案比较（2026-12-31，未冻结）
 
 [本人解绑技术草案](../superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)比较事务内最终 Session 插入、独立提交时复核不可复用身份代次和账号凭据代次。c9 独立复核通过 R1–R3／P2，发现无记录 recover 重试会迟到撤销新 Session。本轮保留 R1-A 唯一 CommitLogin 在 resolver 事务内最终插入 Session，复用随机源／TTL 与 SQLC，不新增 schema 代次。P1 增加一张 pending／completed 恢复记录表，prepare 无凭据副作用，首次 execute 原子撤 owner 全部 Session 与完成回执，同 ID 重放不再次撤销。缺失及过期 ID 不重建，未知请求需新显式 prepare／execute。全部响应不写登录 Cookie。共享内存门禁覆盖 unlink／link start／改密并跨卸载保留原 unknown。该修订仍须独立复核。PR #522/#523 集成后重核源码，当前没有生产实现或已冻结技术决策，也不改变下方既有基线。

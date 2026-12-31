@@ -1,5 +1,8 @@
 # 技术基线
 
+> v0.101 合同已在 ee3e0b4a 独立审查通过，无阻塞 P1／P2；owner-scoped lookup 属于非阻塞补订。当前分支已正常合入 #522 对应 master `fb05812f6e877fc38febb211498dcb082fa3665d`，集成后 DTO、调用图与锁序重核正在进行。#523 UI 核对独立保留，不是 R1 准备前置。以下既有段落保留历史快照，未取得本版功能、本地门禁或 CI 证据。
+
+
 ## v0.101.0 拟议契约（2026-12-31，未冻结）
 
 [本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)建议在既有目录增加顶层 `canUnlink`，新增 `POST /api/v1/account/oidc/{providerKey}/unlink`，只接收当前密码并沿用准确本人 header、严格 JSON、统一业务码与 no-store。建议要求真实本地登录策略启用，并原子删除目标身份、清理该来源自动组、撤销本人全部 Session 和记录审计。首轮复核后保留 32 KiB wire／4096 decoded 及唯一 CommitLogin 原子提交。本轮 P1 改为 `POST /api/v1/account/oidc/unlink/recovery/prepare` 与 `/execute` 两步，使用 pending／completed 持久记录，缺记录绝不重建，completed 同 ID 仅返原回执。恢复按 Cookie owner、expected user 和记录 owner 在用户→准确 Cookie Session→记录锁序验证，pending 获锁后以数据库时钟再判过期，首次执行原子撤全部 Session 与标记完成。允许 revoked Cookie 及 disabled／soft-deleted owner 但不复活账号；过期、清理和 unknown 均须保守关闭，所有 unlink／恢复结果不写登录 Cookie，使用独立同源／CSRF／no-store 路由组且不挂 active-session 中间件。本轮仍仅修改文档，migration 生命周期和并发均未验证，修订独立复核及在途 PR 集成核对完成前未冻结。下方既有基线保持原归属。
