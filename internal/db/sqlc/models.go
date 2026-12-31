@@ -288,6 +288,21 @@ type SystemSetting struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type UserCsvMappingPreference struct {
+	UserID                   pgtype.UUID        `json:"user_id"`
+	SchemaVersion            int16              `json:"schema_version"`
+	ColumnCount              pgtype.Int2        `json:"column_count"`
+	Target                   pgtype.Int2        `json:"target"`
+	Title                    pgtype.Int2        `json:"title"`
+	Tags                     pgtype.Int2        `json:"tags"`
+	CustomSlug               pgtype.Int2        `json:"custom_slug"`
+	RedirectMode             pgtype.Int2        `json:"redirect_mode"`
+	ExpiresAt                pgtype.Int2        `json:"expires_at"`
+	MaxVisits                pgtype.Int2        `json:"max_visits"`
+	IntermediateDelaySeconds pgtype.Int2        `json:"intermediate_delay_seconds"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+}
+
 type UserDomainPreference struct {
 	UserID    pgtype.UUID        `json:"user_id"`
 	DomainID  pgtype.UUID        `json:"domain_id"`

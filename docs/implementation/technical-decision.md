@@ -1,5 +1,13 @@
 # 技术选型决策
 
+## v0.99.0 单份 CSV 位置预设设计
+
+在准确 master `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1` 上冻结正式合同，Task 1 已独立审查并本地提交。选择本人单份无名称预设，复用八字段本地投影和原 parser，GET 只读快照，显式确认载入只替换控件。Task 2 已新增独立 typed 表，避免与语言／主题偏好共用版本。完整当前账号与排序组锁保证授权快照，实际变化使用 5 秒 WithAuditTx 及固定 csv_mapping_preference 字段审计。严格 DTO 在 handler 拒绝键与数字格式异常，service 再检查完整配置、当前权限与版本。SQLC 使用锁定 v1.30.0 官方缓存源码执行生成，第二轮 43 个生成文件逐项零漂移。后续共享账号协调器独立于查询和组件存活，保存／清除与创建写入同步互斥，普通 GET 始终只读，当前同账号传输终态后只以显式 recover POST 建立服务端版本屏障并恢复快照。屏障在完整授权及锁序内保留届时配置、强推进 CAS 版本并写同一固定审计，无行建立空配置版本行，普通保存与清除 no-op 保持，Task 3–5 尚未实现。原创建 unknown 的同 UUID/payload 重试及显式放弃保持。无新增权限或依赖。细节见 [设计](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)和[验收](v0.99.0-acceptance.md)。
+
+v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。
+
+以下 v0.98 技术段落保留合并前记录。
+
 ## v0.98.0 多来源标签合并
 
 采用两个独立 batch-tag-merge POST，在每条原数组上一次计算并在既有审计事务中原子提交。来源 2–10、选择 1–100，目标可属于来源且保留已有目标位置。复用当前账号与组／补充组权限、完整主版本 CAS、排序行锁和 tags 字段审计，no-op 也核版本。新增窄客户端、固定预览和批准状态，unknown 仅实际新读后退休旧操作。不新增 schema、权限或依赖，旧单来源 rename 与批量协议保持。正式合同和后端切片已独立复审并签名提交，前端实现及定向验证经 23/23 冻结复审通过并签名提交，浏览器源文件静态检查通过。准确历史候选 `c99ae626331c632fe08ac9c89f08c1bbf42e4460` 的 [CI 52745810882](https://github.com/TomyJans/MoeURL/actions/runs/52745810882) 已完成 11/11，实际 4 workers E2E 584/584。导航稳定性修复和维护 PR #515 已通过各自冻结复审并正常合入，文档补记前的集成候选 `1040f151cf88a3650eb53b4a815efa32614c257a` 的 [CI 52752886887](https://github.com/TomyJans/MoeURL/actions/runs/52752886887) 在本次记录时正在运行。该集成候选的运行不能替代之后文档提交形成的最终 head。最终 head 的完整 CI、审查、正常集成及准确 master CI 须分别核验并由 PR #517 及集成回执留证，尚未部署发布。准确状态见 [v0.98 验收](v0.98.0-acceptance.md)。

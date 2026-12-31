@@ -21,3 +21,7 @@ delete from audit_log where id in (
     select id from audit_log where created_at < now() - interval '4320 hours'
     order by created_at, id limit 500 for update skip locked
 );
+
+-- name: CreateUserCSVMappingPreferenceAudit :exec
+insert into audit_log (actor_id, resource_type, resource_id, action, changed_fields)
+values (sqlc.arg(actor_id), 'user', sqlc.arg(resource_id), 'update', array['csv_mapping_preference']);
