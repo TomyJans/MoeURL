@@ -60,18 +60,18 @@ func TestIdentityUnlinkRecoveryExpiredCookieOnlyReadsCompletedReceipt(t *testing
 	pool, service, userID, cookie := recoveryFixture(t)
 	operation, err := service.PrepareRecovery(t.Context(), cookie, userID)
 	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `update session set expires_at=clock_timestamp()-interval '1 second' where id=$1`, cookie)
+	require.NoError(t, err)
+	_, err = service.PrepareRecovery(t.Context(), cookie, userID)
+	require.ErrorIs(t, err, auth.ErrInvalidSession)
 	completed, err := service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
 	require.NoError(t, err)
 	require.True(t, completed)
-	_, err = pool.Exec(t.Context(), `update session set expires_at=clock_timestamp()-interval '1 second' where id=$1`, cookie)
-	require.NoError(t, err)
 	before := sessionSnapshotForRecovery(t, pool, userID)
 	completed, err = service.ExecuteRecovery(t.Context(), cookie, userID, operation.OperationID.String())
 	require.NoError(t, err)
 	require.True(t, completed)
 	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
-	_, err = service.PrepareRecovery(t.Context(), cookie, userID)
-	require.ErrorIs(t, err, auth.ErrInvalidSession)
 }
 
 func TestIdentityUnlinkRecoveryRejectsBuiltinOwner(t *testing.T) {
@@ -231,6 +231,9 @@ func TestIdentityUnlinkRecoverySessionLockWaitPastExpiryDoesNotRevoke(t *testing
 		}
 	}
 	require.True(t, blocked, "execute did not wait on cookie lock")
+	var expiredAtBlock bool
+	require.NoError(t, pool.QueryRow(t.Context(), `select clock_timestamp()>=expires_at from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&expiredAtBlock))
+	require.False(t, expiredAtBlock, "cookie lock wait was first observed after operation expiry")
 	for {
 		var expired bool
 		require.NoError(t, pool.QueryRow(t.Context(), `select clock_timestamp()>=expires_at from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&expired))
@@ -351,7 +354,7 @@ func TestIdentityUnlinkRecoveryCapacityRetainsLiveRecords(t *testing.T) {
 	}
 	before := sessionSnapshotForRecovery(t, pool, userID)
 	_, err = service.PrepareRecovery(t.Context(), cookie, userID)
-	require.ErrorIs(t, err, ErrProviderConflict)
+	require.ErrorIs(t, err, auth.ErrLoginRateLimited)
 	require.Equal(t, before, sessionSnapshotForRecovery(t, pool, userID))
 	var live int
 	require.NoError(t, pool.QueryRow(t.Context(), `select count(*) from oidc_unlink_recovery where user_id=$1`, userID).Scan(&live))

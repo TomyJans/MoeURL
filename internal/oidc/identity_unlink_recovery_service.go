@@ -112,7 +112,7 @@ func (s *IdentityUnlinkRecoveryService) PrepareRecovery(ctx context.Context, ses
 		return IdentityUnlinkRecoveryOperation{}, err
 	}
 	if count >= 32 {
-		return IdentityUnlinkRecoveryOperation{}, ErrProviderConflict
+		return IdentityUnlinkRecoveryOperation{}, auth.ErrLoginRateLimited
 	}
 	operationID, err := uuid.NewRandom()
 	if err != nil {
