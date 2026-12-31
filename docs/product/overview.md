@@ -1,10 +1,21 @@
 # MoeURL 产品总览
 
+## 本分支集成状态（2026-12-31）
+
+[PR #518](https://github.com/TomyJans/MoeURL/pull/518) 的准确候选 `a089db76b10761e77a277e0f78412756039d7831` 在 [CI 52785615584](https://github.com/TomyJans/MoeURL/actions/runs/52785615584) attempt 2 全部 11 项成功，单次实际 `--workers=4` E2E 为 586/586，已正常 squash 合并为 `f4ae34450e6fabae14f51c937ef22ac7c783af6d`。其 parent `c53b04401937dc359083bcd0b008b7b1f60e1f33` 为 PR #520 的 vue-i18n 11.7.1 更新，本分支保留该依赖及锁文件。Recover 修复 `cb77ca8d41dcc3465a9b4c3302f985c8d5f962fa` 已有效 GPG 签名推送，CodeRabbit 对该准确 head 完成审查且无新增 finding。本次普通合并后的准确候选须重新取得 CI 与审查，记录建立时的 [master push CI 52893383721](https://github.com/TomyJans/MoeURL/actions/runs/52893383721) 仍在运行。旧 master 的失败、各候选与本地证据保留原归属，详见[维护记录](../implementation/master-oidc-e2e-navigation-maintenance.md)和下方版本记录。未发布或部署。
+
+以下既有版本与维护段落保留各自记录时的快照。
+
 ## 当前实施（2026-12-30，v0.99.0）
 
-[单份 CSV 列映射预设](scope-v0.99.0.md)正式合同已独立审查通过，并以 `3b82ba73` 本地提交，GPG 超时后按授权仅本次不签名，全局签名配置保持。Task 2 后端严格 GET/POST、独立 typed 表、完整当前权限、CAS/tombstone/no-op 与显式审计已实现。Task 3 客户端、TanStack Query 快照、账号身份轮次隔离和 QueryClient 归属共享协调器已实现，Task 4 已接入八字段映射界面的保存、载入、清除、确认、错误反馈和中英 i18n。当前本地证据为 Node 26.3.0 下 10 个定向 Vitest 文件 331/331 通过、`vue-tsc --noEmit` 通过、变更文件定向 ESLint 通过，以及新 E2E `--list` 成功枚举 5 个场景。Task 5 的真实浏览器、覆盖率、生产构建、全仓门禁、目标 CI、审查、合并和发布仍未完成。预设恢复继续使用显式 `POST /api/v1/user/csv-mapping-preference/recover`，普通 GET 只读，不能释放 unknown 写入阻塞。
+CSV 映射预设的 Task 2 后端、Task 3 客户端共享协调器和 Task 4 映射界面均已实现。Task 2–4 独立复审无 P1/P2 finding。Node 26.3.0 下 10 个定向 Vitest 文件 331/331 通过，类型检查和变更文件 lint 通过。普通 GET 不释放 unknown 写入阻塞，恢复必须调用 POST /api/v1/user/csv-mapping-preference/recover。真实浏览器、完整 coverage、生产构建和全仓门禁仍待准确 PR CI。未发布部署。
 
 [规格](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)、[计划](../implementation/v0.99.0-plan.md)、[任务](../implementation/v0.99.0-tasks.md)和[验收](../implementation/v0.99.0-acceptance.md)分别记录合同、执行和证据。
+
+## OIDC 导航维护合并前快照（2026-12-30）
+
+合并后维护状态见[开发进度](development-status.md)与[OIDC 导航测试记录](../implementation/master-oidc-e2e-navigation-maintenance.md)。PR #517 已合并，准确 master `52e3e935` 的 E2E 为 585/586，既有 v0.96 同账号 Session 变更场景超时，修复交付继续按新候选验证。下列版本段落保留各自记录时的快照。未发布部署。
+
 ## v0.98.0 正常合并与当前门禁
 
 v0.98 已由 [PR #517](https://github.com/TomyJans/MoeURL/pull/517) 正常 squash 合并为 `52e3e935fcc806dd3cf23eca68d1fbd81e3bc1f1`，文件树与准确候选 `23c29df1` 相同。候选 [CI 52769808523](https://github.com/TomyJans/MoeURL/actions/runs/52769808523) 首次 11/11 成功，实际 4 workers E2E 586/586。CodeRabbit 对准确候选已 reviewed，独立冻结复审通过。最终 Codex 因外部 review usage limit 未完成，最后完成的是 `1040f151`。本文建立时，准确合并提交的 [master CI 52774386271](https://github.com/TomyJans/MoeURL/actions/runs/52774386271) 仍在运行。历史候选与下方快照保留各自身份，未发布部署。

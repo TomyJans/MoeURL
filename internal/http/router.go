@@ -497,6 +497,7 @@ func NewRouter(deps ...Dependencies) nethttp.Handler {
 				preferenceHandler := user.NewCSVMappingPreferenceHandler(dependency.UserCSVMappingPreference, logger)
 				businessAPI.Get("/user/csv-mapping-preference", preferenceHandler.Get)
 				businessAPI.Post("/user/csv-mapping-preference/update", preferenceHandler.Update)
+				businessAPI.Post("/user/csv-mapping-preference/recover", preferenceHandler.Recover)
 			}
 			if dependency.UserGroup != nil {
 				userGroupHandler := usergroup.NewHandler(dependency.UserGroup, logger)

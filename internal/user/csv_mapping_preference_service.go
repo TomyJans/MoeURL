@@ -144,6 +144,16 @@ func (s *CSVMappingPreferenceService) Get(ctx context.Context, actor auth.Curren
 
 // Update checks current permissions and the exact version before detecting a legal no-op.
 func (s *CSVMappingPreferenceService) Update(ctx context.Context, actor auth.CurrentUser, input UpdateCSVMappingPreferenceInput) (CSVMappingPreferenceResult, error) {
+	return s.write(ctx, actor, input, false)
+}
+
+// Recover fences every earlier expected version while retaining the configuration read under lock.
+func (s *CSVMappingPreferenceService) Recover(ctx context.Context, actor auth.CurrentUser) (CSVMappingPreferenceResult, error) {
+	return s.write(ctx, actor, UpdateCSVMappingPreferenceInput{}, true)
+}
+
+// write serializes preference changes and explicit recovery fences with the same authority and audit locks.
+func (s *CSVMappingPreferenceService) write(ctx context.Context, actor auth.CurrentUser, input UpdateCSVMappingPreferenceInput, recovering bool) (CSVMappingPreferenceResult, error) {
 	id, err := listPreferenceActorID(actor)
 	if err != nil {
 		return CSVMappingPreferenceResult{}, err
@@ -189,11 +199,15 @@ func (s *CSVMappingPreferenceService) Update(ctx context.Context, actor auth.Cur
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if expected.Valid != exists || expected.Valid && (expected.Time.Nanosecond()%1000 != 0 || !expected.Time.Equal(row.UpdatedAt.Time)) {
+		if !recovering && (expected.Valid != exists || expected.Valid && (expected.Time.Nanosecond()%1000 != 0 || !expected.Time.Equal(row.UpdatedAt.Time))) {
 			return ErrPreferencesConflict
 		}
 		current := csvMappingPreferenceResult(row)
-		if reflect.DeepEqual(current.Preference.Config, input.Config) {
+		if recovering {
+			input.Config = current.Preference.Config
+			expected = row.UpdatedAt
+		}
+		if !recovering && reflect.DeepEqual(current.Preference.Config, input.Config) {
 			result = current
 			return nil
 		}
