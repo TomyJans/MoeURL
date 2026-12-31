@@ -46,3 +46,11 @@
 ## 5. 文档与冻结条件
 
 功能见 [本人解绑规格草案](../specs/2026-12-31-v0.101.0-account-identity-unlink-spec.md)，架构比较见 [技术设计草案](../superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)，执行见 [计划](../implementation/v0.101.0-plan.md)、[任务](../implementation/v0.101.0-tasks.md)与 [验收](../implementation/v0.101.0-acceptance.md)。两条在途 PR 集成、R1–R4 有独立裁决、契约无冲突后，才可把文档状态改为冻结。实施、本地门禁、候选 CI、合并、master CI 和正式发布分别记录。
+
+## 6. 受限恢复凭据精确化（内部服务切片）
+
+恢复 execute 明确接受尚未物理清理、但已过期的 Cookie Session 行作为同 owner 证明。产品理由是恢复只撤销现存会话能力，已过期 Cookie 不应阻断已有持久操作的受限完成或原回执读取。该例外不适用于普通认证、prepare、unlink 或任何身份写入，不恢复账号、身份或登录资格，不设置或刷新登录 Cookie。Cookie 行缺失、owner 不匹配仍失败关闭，跨 owner 的操作回执不得读取。
+
+revoked Cookie 继续执行 pending 时，操作的 created_at 必须不晚于该 Cookie 的 revoked_at。completed 同 ID 只返回原成功回执，不受这项 pending 时间条件影响，不再次撤销会话或延长保留期。execute 锁顺序为用户、准确 Cookie Session、owner-scoped recovery record、按 ID 排序的全部 owner Session。全部必要锁取得后读取同一个数据库 clock_timestamp，以该时刻核 pending expires_at、revoked Cookie 时间条件，并作为本次 completed_at。锁等待跨过 pending 期限时必须拒绝且零撤销。
+
+本次精确化先以文档独立复审，再实现内部服务和数据库测试。没有注册 route、应用装配或开放恢复能力，不能把新登录或目录 GET 当作原 unknown 请求的恢复屏障。
