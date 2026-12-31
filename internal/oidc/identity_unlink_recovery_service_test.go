@@ -288,6 +288,9 @@ func TestIdentityUnlinkRecoveryNonCookieSessionLockWaitPastExpiryDoesNotRevoke(t
 		}
 	}
 	require.True(t, blocked, "execute did not wait on the non-cookie owner session")
+	var expiredAtBlock bool
+	require.NoError(t, pool.QueryRow(t.Context(), `select clock_timestamp() >= expires_at from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&expiredAtBlock))
+	require.False(t, expiredAtBlock, "non-cookie session lock was first observed after operation expiry")
 	for {
 		var expired bool
 		require.NoError(t, pool.QueryRow(t.Context(), `select clock_timestamp()>=expires_at from oidc_unlink_recovery where operation_id=$1`, operation.OperationID).Scan(&expired))
