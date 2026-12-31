@@ -37,7 +37,7 @@
 - 共享内存凭据门禁覆盖 unlink、link start 与个人改密，跨面板及页面卸载保留原账号 unknown，迟到结果只更新原 userId／epoch。恢复全部结果同样不写登录 Cookie。新增一张有界恢复记录表及 Goose／SQLC，不引入任意 ID 撤销、跨标签页同步或通用持久凭据框架。
 - 中英双语、桌面及 390 px、键盘、加载失败、无资格、错误密码、限流、冲突、提交中和未知结果完整，换账号后隔离迟到响应。
 
-上述边界须在修订合同独立复核后冻结。可用性只保证解绑事务提交时具备本地后备入口，不能保证未来管理员不再停用登录、修改账号或重置密码。恢复允许 disabled／soft-deleted owner 及已 revoked Cookie 行，pending 首次重核归属后撤全部 Session 并原子完成，completed 重试仅回原回执，不恢复账号。Cookie 行丢失时可显式本地登录同账号仅为恢复认证，原 operationId 与 unknown 保持，恢复成功后再登录读目录确认。服务端屏障只覆盖原 unknown 请求，不承诺阻止外标签页随后独立授权的新动作。
+上述边界须在修订合同独立复核后冻结。可用性只保证解绑事务提交时具备本地后备入口，不能保证未来管理员不再停用登录、修改账号或重置密码。execute 允许 disabled／soft-deleted owner 及已 revoked Cookie 行，pending 首次重核归属后撤全部 Session 并原子完成，completed 重试仅回原回执，不恢复账号。Cookie 已撤销、丢失或被清理时，可显式登录同账号 S2 仅为恢复认证，unknown 和凭据门禁保持。已有可继续 operationId 时继续原 ID；unlink 提交丢响应尚无 ID，或旧 pending 已确定过期／缺失时，以有效 S2 新 prepare＋execute。execute unknown 只能重试原 ID，不能换 ID 绕过。恢复成功后再登录 S3 并读目录，普通重登和 GET 不能替代屏障。disabled 账号可由管理员通过既有更新功能重新启用，soft-deleted 账号本版本没有恢复入口，旧 Session 清理后无法继续该恢复操作。服务端屏障只覆盖原 unknown 请求，不承诺阻止外标签页随后独立授权的新动作。
 
 ## 4. 非目标
 
