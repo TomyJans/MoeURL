@@ -6,6 +6,7 @@ import { domainPreferenceKey } from '@/entities/user/domain-preference'
 import { timeZonePreferenceKey } from '@/entities/time-zone-preference/api'
 import { redirectPreferenceKey } from '@/entities/redirect-preference/api'
 import { listPreferenceKey } from '@/entities/list-preference/api'
+import { csvMappingPreferenceKey } from '@/entities/user/csv-mapping-preference'
 import { availableDomainQueryKey } from '@/entities/domain/api'
 import { adminDomainRedirectDefaultQueryKey, domainRedirectDefaultsQueryKey } from '@/entities/domain/redirect-default'
 import { userGroupQueryKey } from '@/entities/user-group/api'
@@ -38,6 +39,8 @@ function createIdentity(client: QueryClient) {
       client.removeQueries({ queryKey: redirectPreferenceKey(previous) })
       void client.cancelQueries({ queryKey: listPreferenceKey(previous) })
       client.removeQueries({ queryKey: listPreferenceKey(previous) })
+      void client.cancelQueries({ queryKey: csvMappingPreferenceKey(previous) })
+      client.removeQueries({ queryKey: csvMappingPreferenceKey(previous) })
       const previousDomains = [...availableDomainQueryKey, previous]
       void client.cancelQueries({ queryKey: previousDomains })
       client.removeQueries({ queryKey: previousDomains })

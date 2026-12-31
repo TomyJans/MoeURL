@@ -136,7 +136,9 @@ describe('visit-limit batch current authority', () => {
     else if (stage === 'queued') request = state.submit()
     client.setQueryData(['auth', 'me'], { user: without('short_link:set_max_visits') })
     expect(state.opened.value).toBe(false); expect(state.snapshot.value).toBeNull(); expect(state.importedItems.value).toBeNull()
-    client.setQueryData(['auth', 'me'], { user: actor }); state.begin(); state.draft.value = 'https://example.com/fresh'; state.preview(); const fresh = state.snapshot.value
+    client.setQueryData(['auth', 'me'], { user: actor })
+    if (stage === 'unknown') { state.begin(); expect(state.unknown.value).toBe(true); expect(state.snapshot.value).toEqual(old); state.close(); expect(state.closing.value).toBe(true); state.discard() }
+    state.begin(); state.draft.value = 'https://example.com/fresh'; state.preview(); const fresh = state.snapshot.value
     if (stage === 'pending unknown') outcome.reject(new Error('old transport'))
     else outcome.resolve(response(stage === 'pending error' ? null : { requestId: old?.requestId, createdCount: 1 }, stage === 'pending error' ? 120001 : 0))
     if (request) await request

@@ -6,6 +6,7 @@ import { me, type UserResponse } from '@/entities/auth/api'
 import { batchCreateShortLinks, batchCreateShortLinksWithTitles, batchCreateShortLinksWithMetadata, batchCreateShortLinksWithCustomSlugs, batchCreateShortLinksWithRedirectModes, type BulkCreateRedirectModeItem, type BulkCreateRedirectModesInput, BulkCreateUnknownError, parseBulkCreateLines, type BulkCreateInput, type BulkCreateTitlesInput, type BulkCreateMetadataInput, type BulkCreateCustomSlugsInput, type BulkCreateCustomSlugItem, type BulkCreateItem, type BulkCreateMetadataItem } from '@/entities/short-link/bulk-create'
 import { ApiClientError } from '@/shared/api/client'
 import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
+import { getBulkWriteCoordinator, type BulkWriteOperation } from '@/shared/preferences/csvMappingCoordinator'
 import { BULK_CSV_MAX_BYTES, parseBulkCreateImportCsvDetailed, type BulkCreateCsvIssue, type DetailedImportResult } from '@/entities/short-link/bulk-create-csv'
 import { inspectBulkCreateCsvMapping, parseBulkCreateMappedCsv, type MappedImport } from '@/entities/short-link/bulk-create-csv-mapping'
 import { batchCreateShortLinksWithExpirations, type BulkCreateExpirationItem, type BulkCreateExpirationsInput } from '@/entities/short-link/bulk-create'
@@ -16,6 +17,8 @@ import { batchCreateShortLinksWithVisitLimits, type BulkCreateVisitLimitItem, ty
 export function useBulkCreate() {
   const client = useQueryClient()
   const identity = useAccountIdentity()
+  const coordinator = getBulkWriteCoordinator(client)
+  let creationOperation: BulkWriteOperation | null = null
   const auth = useQuery({ queryKey: ['auth', 'me'], queryFn: me, retry: false, staleTime: Infinity })
   const { t } = useI18n()
   const opened = ref(false), draft = ref(''), pending = ref(false), unknown = ref(false), closing = ref(false), errorKey = ref('')
@@ -38,35 +41,36 @@ export function useBulkCreate() {
   let fileSequence = 0, draftRevision = 0, metadataEpoch = 0, customSlugEpoch = 0, intermediateEpoch = 0, confirmationEpoch = 0, expirationEpoch = 0, visitLimitEpoch = 0
   watch(draft, () => { draftRevision++; fileSequence++; reading.value = false; clearMapping() }, { flush: 'sync' })
   const mutation = useMutation({
-    mutationFn: (attempt: { input: Snapshot; mode: Protocol; token: number; candidate: typeof scope }) => {
+    mutationFn: (attempt: { input: Snapshot; mode: Protocol; token: number; candidate: typeof scope; transmitted: boolean }) => {
       if (!isCurrent(attempt.token, attempt.candidate)) throw new Error('Batch context retired')
+      const send = <T>(request: () => Promise<T>) => { attempt.transmitted = true; return request() }
       if (attempt.mode === 'countdowns') {
         const input = attempt.input as BulkCreateCountdownsInput
         if (!canVisitLimitsNow(input.items)) { reset(); throw new Error('Batch context retired') }
-        return batchCreateShortLinksWithCountdowns(input, attempt.candidate.userId)
+        return send(() => batchCreateShortLinksWithCountdowns(input, attempt.candidate.userId))
       }
       if (attempt.mode === 'visit-limits') {
         const input = attempt.input as BulkCreateVisitLimitsInput
         if (!canVisitLimitsNow(input.items)) { reset(); throw new Error('Batch context retired') }
-        return batchCreateShortLinksWithVisitLimits(input, attempt.candidate.userId)
+        return send(() => batchCreateShortLinksWithVisitLimits(input, attempt.candidate.userId))
       }
       if ('items' in attempt.input && !canTitleNow()) throw new Error('Batch context retired')
       if (attempt.mode === 'expirations') {
         const input = attempt.input as BulkCreateExpirationsInput
         if (!canExpirationsNow(input.items)) { reset(); throw new Error('Batch context retired') }
-        return batchCreateShortLinksWithExpirations(input, attempt.candidate.userId)
+        return send(() => batchCreateShortLinksWithExpirations(input, attempt.candidate.userId))
       }
       if (attempt.mode === 'redirect-modes') {
         const input = attempt.input as BulkCreateRedirectModesInput
         if (!canRedirectModesNow(input.items)) { reset(); throw new Error('Batch context retired') }
-        return batchCreateShortLinksWithRedirectModes(input, attempt.candidate.userId)
+        return send(() => batchCreateShortLinksWithRedirectModes(input, attempt.candidate.userId))
       }
       if (attempt.mode === 'custom-slugs') {
         if (!canCustomSlugNow()) throw new Error('Batch context retired')
-        return batchCreateShortLinksWithCustomSlugs(attempt.input as BulkCreateCustomSlugsInput, attempt.candidate.userId)
+        return send(() => batchCreateShortLinksWithCustomSlugs(attempt.input as BulkCreateCustomSlugsInput, attempt.candidate.userId))
       }
-      if (attempt.mode === 'metadata') return batchCreateShortLinksWithMetadata(attempt.input as BulkCreateMetadataInput, attempt.candidate.userId)
-      return 'items' in attempt.input ? batchCreateShortLinksWithTitles(attempt.input, attempt.candidate.userId) : batchCreateShortLinks(attempt.input, attempt.candidate.userId)
+      if (attempt.mode === 'metadata') return send(() => batchCreateShortLinksWithMetadata(attempt.input as BulkCreateMetadataInput, attempt.candidate.userId))
+      return send(() => 'items' in attempt.input ? batchCreateShortLinksWithTitles(attempt.input, attempt.candidate.userId) : batchCreateShortLinks(attempt.input, attempt.candidate.userId))
     },
     networkMode: 'always',
     retry: false,
@@ -105,7 +109,7 @@ export function useBulkCreate() {
     generation++; opened.value = false; draft.value = ''; importedItems.value = null; snapshot.value = null; pending.value = false
     importedMode.value = 'targets'; snapshotMode.value = 'targets'
     unknown.value = false; closing.value = false; errorKey.value = ''; fileIssue.value = null; fileSequence++; reading.value = false
-    clearMapping()
+    clearMapping(); creationOperation = null
   }
   const unsubscribe = client.getQueryCache().subscribe(event => {
     if (event.query.queryKey[0] !== 'auth' || event.query.queryKey[1] !== 'me') return
@@ -139,7 +143,13 @@ export function useBulkCreate() {
   /** Opens a new draft only under the currently confirmed account and grants. */
   function begin() {
     if (!canUseNow() || pending.value) return
+    const existing = coordinator.entry(identity.scope.value.userId).value
     reset(); scope = identity.scope.value; opened.value = true
+    if (existing?.kind === 'create' && existing.status === 'unknown') {
+      const captured = existing.input as { input: Snapshot; mode: Protocol }
+      creationOperation = existing; snapshot.value = captured.input; snapshotMode.value = captured.mode; unknown.value = true
+      errorKey.value = 'bulkCreate.unknown'
+    }
   }
   /** Freezes one ordered payload before generating its unique request identifier. */
   function preview() {
@@ -251,14 +261,20 @@ export function useBulkCreate() {
   async function submit() {
     if (!opened.value || pending.value || closing.value || !snapshot.value || !isCurrent(generation, scope)) return
     const token = generation, candidate = scope, input = snapshot.value, mode = snapshotMode.value
+    const registered = coordinator.begin('create', coordinator.context(candidate), { input, mode }, creationOperation)
+    if (!registered) return
+    creationOperation = registered
+    const attempt = { input, mode, token, candidate, transmitted: false }
     pending.value = true; errorKey.value = ''
     try {
-      const result = await mutation.mutateAsync({ input, mode, token, candidate })
+      const result = await mutation.mutateAsync(attempt)
+      coordinator.finish(registered, 'success', true)
       await nextTick()
       if (!isCurrent(token, candidate)) return
       for (const key of ['short-link', 'short-link-overview']) void client.invalidateQueries({ queryKey: [key] })
       toast.success(t('bulkCreate.success', { count: result.createdCount }, result.createdCount)); reset()
     } catch (error) {
+      coordinator.finish(registered, attempt.transmitted && error instanceof BulkCreateUnknownError ? 'unknown' : 'failure', true)
       await nextTick()
       if (!isCurrent(token, candidate)) return
       if (error instanceof ApiClientError && [120001, 401, 403].includes(error.code)) {
@@ -281,7 +297,12 @@ export function useBulkCreate() {
   /** Keeps unknown batches visible until an explicit discard warning is acknowledged. */
   function close() { if (!opened.value || pending.value) return; if (unknown.value) closing.value = true; else reset() }
   function cancelClose() { closing.value = false }
-  function discard() { if (closing.value && !pending.value) reset() }
+  function discard() {
+    if (closing.value && !pending.value) {
+      coordinator.discardCreate(creationOperation!)
+      reset()
+    }
+  }
   /** Warns on native reload/close; drafts are never promised to survive navigation. */
   function beforeUnload(event: BeforeUnloadEvent) {
     if (opened.value && (pending.value || unknown.value)) { event.preventDefault(); event.returnValue = '' }
