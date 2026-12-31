@@ -116,6 +116,7 @@ export function useCsvMappingPreference() {
   }
   /** Prepares a confirmation only for the current local file width and authority. */
   async function load(columnCount: number) {
+    error.value = null
     const context = coordinator.context(identity.scope.value), revision = localRevision
     const ticket = coordinator.startRead(context)
     const value = await read()

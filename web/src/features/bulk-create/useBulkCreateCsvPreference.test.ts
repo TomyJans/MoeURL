@@ -92,6 +92,18 @@ describe('live file and preference UI authority', () => {
     reading.resolve(response({ preference: { config: null, updatedAt: null } }))
     await firstRead; await nextTick()
   })
+  it('retires a previous empty load error before a concurrent current read is refused', async () => {
+    const first = mount(), second = mount(first.client), reading = createDeferred<Response>()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response({ preference: { config: null, updatedAt: null } })).mockImplementationOnce(() => reading.promise))
+    await stage(first.state); await stage(second.state)
+    await fireEvent.click(first.ui.getByTestId('csv-preset-load'))
+    await waitFor(() => expect(first.state.mappingPreference.error.value).toBe('empty'))
+    const concurrentRead = second.state.mappingPreference.read()
+    await fireEvent.click(first.ui.getByTestId('csv-preset-load'))
+    await waitFor(() => expect(first.ui.getByTestId('csv-preset-feedback').textContent).toBe(messages.en.csvMappingPreference.read))
+    expect(first.state.mappingPreference.error.value).toBe('read')
+    reading.resolve(response({ preference: { config, updatedAt: version } })); await concurrentRead
+  })
   it.each(['empty', 'columnMismatch', 'forbidden'] as const)('reports %s only from the successful current load snapshot', async expected => {
     const { state, client, ui } = mount(); await stage(state)
     if (expected === 'forbidden') client.setQueryData(['auth', 'me'], { user: { ...actor, permissions: ['short_link:create', 'domain:use_default'] } })
