@@ -69,6 +69,38 @@ afterEach(() => {
 })
 
 describe('PasswordChangePanel', () => {
+  it.each(['success', 'expired', 'failure'] as const)('ignores an old password response after another account signs in: %s', async outcome => {
+    const old = { id: '00000000-0000-4000-8000-000000000096', username: 'alice', group: 'user', nickname: '', permissions: [] }
+    const next = { ...old, id: '00000000-0000-4000-8000-000000000097', username: 'bob' }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    client.setQueryData(['auth', 'me'], { user: old })
+    const request = deferred<{ changed: true }>()
+    vi.mocked(changePassword).mockReturnValue(request.promise)
+    mountPanel(client)
+    await fill()
+    await submit()
+    client.setQueryData(['auth', 'me'], { user: next })
+    client.setQueryData(['links', next.id], { private: 'new account' })
+    if (outcome === 'success') request.resolve({ changed: true })
+    else request.reject(outcome === 'expired' ? new ApiClientError(401, 'expired old request') : new Error('old failure'))
+    await request.promise.catch(() => undefined)
+    await waitFor(expectCleared)
+    expect(client.getQueryData(['auth', 'me'])).toEqual({ user: next })
+    expect(client.getQueryData(['links', next.id])).toEqual({ private: 'new account' })
+    expect(state.replace).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+  it('locks the original password panel when its account changes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    client.setQueryData(['auth', 'me'], { user: { id: 'alice', username: 'alice', group: 'user' } })
+    mountPanel(client)
+    await fill()
+    client.setQueryData(['auth', 'me'], { user: { id: 'bob', username: 'bob', group: 'user' } })
+    await submit()
+    expect(changePassword).not.toHaveBeenCalled()
+    expect((screen.getByText('passwordChange.submit').closest('button') as HTMLButtonElement).disabled).toBe(true)
+  })
   it('blocks password change while the same account has an unresolved unlink result', async () => {
     setOIDCIdentityInFlight('00000000-0000-4000-8000-000000000096', true)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
@@ -114,8 +146,9 @@ describe('PasswordChangePanel', () => {
 
   it('clears stale identity and returns to login when the status request has an expired session', async () => {
     vi.mocked(getPasswordStatus).mockRejectedValue(new ApiClientError(401, 'private detail'))
-    const { client } = mountPanel()
-    client.setQueryData(['auth', 'me'], { user: 'stale' })
+    const cached = new QueryClient()
+    cached.setQueryData(['auth', 'me'], { user: { id: 'alice', username: 'alice', group: 'user' } })
+    const { client } = mountPanel(cached)
     await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/login?redirect=/profile'))
     expectGuestCache(client)
     expect(toast.error).toHaveBeenCalledWith('passwordChange.sessionExpired')
@@ -142,14 +175,14 @@ describe('PasswordChangePanel', () => {
     mountPanel()
     await fill('é'.repeat(2048))
     await submit()
-    expect(changePassword).toHaveBeenCalledWith({ currentPassword: 'é'.repeat(2048), newPassword: 'newpassword' })
+    expect(changePassword).toHaveBeenCalledWith({ currentPassword: 'é'.repeat(2048), newPassword: 'newpassword' }, expect.objectContaining({ epoch: expect.any(Number) }))
     request.reject(new Error('private detail'))
     await waitFor(expectCleared)
   })
 
   it('blocks stale cached availability during a failed background refresh', async () => {
     const client = new QueryClient()
-    client.setQueryData(['auth', 'password', 'status'], { canChangePassword: true })
+    client.setQueryData(['auth', 'password', 'status', '', 0], { canChangePassword: true })
     vi.mocked(getPasswordStatus).mockRejectedValue(new Error('private failure'))
     mountPanel(client)
     await screen.findByText('passwordChange.statusFailed')
@@ -159,7 +192,7 @@ describe('PasswordChangePanel', () => {
 
   it('locks cached forms while status is being rechecked', async () => {
     const client = new QueryClient()
-    client.setQueryData(['auth', 'password', 'status'], { canChangePassword: true })
+    client.setQueryData(['auth', 'password', 'status', '', 0], { canChangePassword: true })
     const status = deferred<{ canChangePassword: boolean }>()
     vi.mocked(getPasswordStatus).mockReturnValue(status.promise)
     mountPanel(client)
@@ -204,7 +237,7 @@ describe('PasswordChangePanel', () => {
     mountPanel()
     await fill(' old ', next)
     await submit()
-    expect(changePassword).toHaveBeenCalledWith({ currentPassword: ' old ', newPassword: next })
+    expect(changePassword).toHaveBeenCalledWith({ currentPassword: ' old ', newPassword: next }, expect.objectContaining({ epoch: expect.any(Number) }))
     request.reject(new ApiClientError(110101, 'private detail'))
     await waitFor(expectCleared)
   })

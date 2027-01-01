@@ -48,12 +48,13 @@ const router = useRouter()
 const emit = defineEmits<{ sessionRevoked: [] }>()
 const client = useQueryClient()
 const accountIdentity = useAccountIdentity()
-const status = useQuery({ queryKey: ['auth', 'password', 'status'], queryFn: getPasswordStatus, retry: false })
+const statusOwner = accountIdentity.scope.value
+const status = useQuery({ queryKey: ['auth', 'password', 'status', statusOwner.userId, statusOwner.epoch], queryFn: getPasswordStatus, retry: false })
 const pending = ref(false)
 const locked = computed(() => {
   const revision = oidcIdentityRecoveryRevision.value
-  const userId = (client.getQueryData<{ user?: { id?: string } }>(['auth', 'me']))?.user?.id ?? ''
-  return pending.value || status.isFetching.value || (revision >= 0 && (hasOIDCIdentityUnknownForEpoch(userId, accountIdentity.scope.value.epoch) || (hasOIDCIdentityInFlight(userId) && !hasOIDCIdentityUnknownForEpoch(userId, accountIdentity.scope.value.epoch))))
+  const userId = accountIdentity.scope.value.userId
+  return !accountIdentity.isCurrent(statusOwner) || pending.value || status.isFetching.value || (revision >= 0 && (hasOIDCIdentityUnknownForEpoch(userId, accountIdentity.scope.value.epoch) || hasOIDCIdentityInFlight(userId)))
 })
 const { values, errors, defineField, setErrors, resetForm } = useForm({
   initialValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
@@ -78,7 +79,7 @@ const schema = z.object({
 })
 
 watch(status.error, (error) => {
-  if (error instanceof ApiClientError && error.code === 401) {
+  if (accountIdentity.isCurrent(statusOwner) && error instanceof ApiClientError && error.code === 401) {
     pending.value = true
     void leaveAuthenticatedSession(false)
   }
@@ -119,9 +120,11 @@ function validateDraft() {
 /** Cancels outstanding identity reads and clears cached account data before returning to login. */
 async function leaveAuthenticatedSession(changed: boolean) {
   if (active) emit('sessionRevoked')
-  await revokeAccountIdentity(client, true)
+  const cancellation = revokeAccountIdentity(client, true)
+  const guest = accountIdentity.scope.value
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' || query.queryKey[1] !== 'me' })
-  if (!active) return
+  await cancellation
+  if (!active || !accountIdentity.isCurrent(guest) || guest.userId) return
   if (changed) toast.success(t('passwordChange.success'))
   else toast.error(t('passwordChange.sessionExpired'))
   await router.replace('/login?redirect=/profile')
@@ -132,13 +135,16 @@ async function submit() {
   if (!active || locked.value || status.isError.value || !status.data.value?.canChangePassword) return
   if (!validateDraft()) return
   pending.value = true
+  const owner = accountIdentity.scope.value
   requestInput = { currentPassword: values.currentPassword, newPassword: values.newPassword }
   try {
-    await changePassword(requestInput)
+    await changePassword(requestInput, owner)
     clearSecrets()
+    if (!accountIdentity.isCurrent(owner)) return
     await leaveAuthenticatedSession(true)
   } catch (error) {
     clearSecrets()
+    if (!accountIdentity.isCurrent(owner)) return
     if (error instanceof ApiClientError && error.code === 401) {
       await leaveAuthenticatedSession(false)
       return

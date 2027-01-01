@@ -98,6 +98,12 @@ func (s *IdentityLinkService) List(ctx context.Context, sessionID, expectedUserI
 
 // canUnlink projects the local fallback only; Unlink rechecks it under transaction locks.
 func (s *IdentityLinkService) canUnlink(ctx context.Context, account sqlc.GetPasswordAccountBySessionRow) (bool, error) {
+	// The unlink endpoint is protected by SameOrigin using the configured canonical
+	// origin. Do not advertise an action that the HTTP boundary must reject when
+	// OIDC's paired public-origin and encryption-key configuration is unavailable.
+	if !s.runtimeAvailable() {
+		return false, nil
+	}
 	if !account.PasswordHash.Valid || !auth.SupportsLocalPassword(account.PasswordHash.String) {
 		return false, nil
 	}

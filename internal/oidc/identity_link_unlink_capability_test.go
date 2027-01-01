@@ -186,7 +186,7 @@ func TestIdentityLinkDirectoryCanUnlinkWithoutProviderRuntime(t *testing.T) {
 	f.service.publicBaseURL = ""
 	list, err := f.service.List(t.Context(), f.sessionID, f.userID)
 	require.NoError(t, err)
-	require.True(t, list.CanUnlink)
+	require.False(t, list.CanUnlink)
 	require.False(t, list.CanLink)
 	require.True(t, list.RequiresPassword)
 	require.False(t, list.Providers[0].Available)
