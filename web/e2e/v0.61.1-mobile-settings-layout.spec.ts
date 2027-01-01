@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator } from '@playwright/test'
 import { e2eAdminPassword, e2eAdminUsername, expectNoHorizontalOverflow } from './support'
+import { withMenuActionDiagnostics } from './support/menu-action-diagnostics'
 
 const labels = {
   en: { more: 'More actions', settings: 'Access settings', mode: 'Redirect mode', direct: 'Direct redirect', intermediate: 'Intermediate page', confirmation: 'Confirmation page', save: 'Save', cancel: 'Cancel' },
@@ -33,10 +34,14 @@ for (const [language, width] of [['en', 320], ['en', 390], ['zh-CN', 390], ['en'
         page.on('request', value => { if (new URL(value.url()).pathname === updatePath && value.method() === 'POST') writes.push(value.postDataJSON()) })
         await page.goto(entry === 'admin' ? '/admin/link' : '/link')
         const row = page.getByTestId('console-link-row').filter({ hasText: link.slug })
+        let openAttempt = 0
         async function open() {
-          await row.getByRole('button', { name: text.more, exact: true }).click()
-          await page.getByRole('menuitem', { name: text.settings, exact: true }).click()
-          await expect(page.getByRole('dialog')).toBeVisible()
+          const attempt = ++openAttempt
+          await withMenuActionDiagnostics(page, info, 'v0611-' + language + '-' + width + '-' + entry + '-open-' + attempt, async () => {
+            await row.getByRole('button', { name: text.more, exact: true }).click()
+            await page.getByRole('menuitem', { name: text.settings, exact: true }).click()
+            await expect(page.getByRole('dialog')).toBeVisible()
+          })
         }
         await open()
         const dialog = page.getByRole('dialog'), card = dialog.locator('.short-link-settings-dialog')
