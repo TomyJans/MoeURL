@@ -361,17 +361,22 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 	originalAccessGrantRunner := runAccessGrantCleanup
 	originalLoginAttemptRunner := runLoginAttemptCleanup
 	originalSessionRunner := runSessionCleanup
+	originalRecoveryRunner := runOIDCUnlinkRecoveryCleanup
 	originalAuditRunner := runAuditCleanup
 	t.Cleanup(func() {
 		runAccessGrantCleanup = originalAccessGrantRunner
 		runLoginAttemptCleanup = originalLoginAttemptRunner
 		runSessionCleanup = originalSessionRunner
+		runOIDCUnlinkRecoveryCleanup = originalRecoveryRunner
 		runAuditCleanup = originalAuditRunner
 	})
 
 	accessStarted := make(chan time.Duration, 1)
 	loginStarted := make(chan time.Duration, 1)
 	sessionStarted := make(chan time.Duration, 1)
+	recoveryStarted := make(chan struct{}, 1)
+	recoveryCanceled := make(chan struct{})
+	releaseRecovery := make(chan struct{})
 	auditStarted := make(chan time.Duration, 1)
 	auditCanceled := make(chan struct{})
 	releaseAudit := make(chan struct{})
@@ -410,6 +415,12 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 		close(sessionCanceled)
 		<-releaseSession
 	}
+	runOIDCUnlinkRecoveryCleanup = func(_ *oidc.IdentityUnlinkRecoveryService, ctx context.Context, _ *slog.Logger) {
+		recoveryStarted <- struct{}{}
+		<-ctx.Done()
+		close(recoveryCanceled)
+		<-releaseRecovery
+	}
 	runAuditCleanup = func(_ *insights.Service, ctx context.Context, interval time.Duration, _ *slog.Logger) {
 		auditStarted <- interval
 		<-ctx.Done()
@@ -437,6 +448,7 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 		}
 	})
 	accessInterval := waitForAppTestValue(t, accessStarted, "access-grant cleanup startup")
+	waitForAppTestSignal(t, recoveryStarted, "OIDC unlink recovery cleanup startup")
 	if accessInterval != accessGrantCleanupInterval {
 		t.Fatalf("access-grant cleanup interval = %s, want %s", accessInterval, accessGrantCleanupInterval)
 	}
@@ -459,6 +471,7 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 	waitForAppTestSignal(t, accessCanceled, "access-grant cleanup cancellation")
 	waitForAppTestSignal(t, loginCanceled, "login-attempt cleanup cancellation")
 	waitForAppTestSignal(t, sessionCanceled, "session cleanup cancellation")
+	waitForAppTestSignal(t, recoveryCanceled, "OIDC unlink recovery cleanup cancellation")
 	waitForAppTestSignal(t, auditCanceled, "audit cleanup cancellation")
 	assertAppTestValuePending(t, shutdownResult, "shutdown completion before cleanup tasks exit")
 	releaseAccessTask()
@@ -466,6 +479,7 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 	releaseLoginTask()
 	assertAppTestValuePending(t, shutdownResult, "shutdown completion before session cleanup exits")
 	releaseSessionTask()
+	close(releaseRecovery)
 	assertAppTestValuePending(t, shutdownResult, "shutdown before audit cleanup exits")
 	releaseAuditTask()
 	if err := waitForAppTestValue(t, shutdownResult, "shutdown after all cleanup tasks exit"); err != nil {

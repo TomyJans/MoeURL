@@ -53,6 +53,10 @@ var runSessionCleanup = func(service *auth.SessionService, ctx context.Context, 
 	service.RunCleanup(ctx, interval, logger)
 }
 
+var runOIDCUnlinkRecoveryCleanup = func(service *oidc.IdentityUnlinkRecoveryService, ctx context.Context, logger *slog.Logger) {
+	service.RunCleanup(ctx, logger)
+}
+
 var runAuditCleanup = func(service *insights.Service, ctx context.Context, interval time.Duration, logger *slog.Logger) {
 	service.RunAuditCleanup(ctx, interval, logger)
 }
@@ -256,6 +260,10 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		deps.SystemSettings = settingsService
 		identityLinkService := oidc.NewIdentityLinkService(pool, authService, oidc.NewStandardProtocol(oidcHTTPClient), secretBox, cfg.PublicBaseURL, cfg.Env == "development")
 		deps.OIDCIdentityLink = identityLinkService
+		identityUnlinkService := oidc.NewIdentityUnlinkService(pool, authService, loginPolicy)
+		deps.OIDCIdentityUnlink = identityUnlinkService
+		recoveryService := oidc.NewIdentityUnlinkRecoveryService(pool)
+		deps.OIDCUnlinkRecovery = recoveryService
 		deps.OIDCProvider = oidc.NewProviderServiceWithLoginPolicy(pool, permissionService, discoverer, secretBox, cfg.PublicBaseURL, cfg.Env == "development", loginPolicy)
 		deps.AnalyticsCountryHeader = cfg.AnalyticsCountryHeader
 		deps.SecureCookies = cfg.Env == "production"
@@ -293,6 +301,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 				func(ctx context.Context) {
 					loginService.RunLoginAttemptCleanup(ctx, oidcAttemptCleanupInterval, logger)
 				},
+				func(ctx context.Context) { runOIDCUnlinkRecoveryCleanup(recoveryService, ctx, logger) },
 			)
 		} else {
 			backgroundCancel, backgroundDone = startBackgroundTasks(
@@ -307,6 +316,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 				func(ctx context.Context) {
 					identityLinkService.RunIdentityLinkAttemptCleanup(ctx, oidcAttemptCleanupInterval, logger)
 				},
+				func(ctx context.Context) { runOIDCUnlinkRecoveryCleanup(recoveryService, ctx, logger) },
 			)
 		}
 	}

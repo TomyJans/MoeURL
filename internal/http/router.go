@@ -99,6 +99,8 @@ type Dependencies struct {
 	OIDCProvider                      oidc.ProviderPort
 	OIDCLogin                         oidc.LoginPort
 	OIDCIdentityLink                  oidc.IdentityLinkPort
+	OIDCIdentityUnlink                oidc.IdentityUnlinkPort
+	OIDCUnlinkRecovery                oidc.IdentityUnlinkRecoveryPort
 	StaticDir                         string
 }
 
@@ -165,8 +167,17 @@ func NewRouter(deps ...Dependencies) nethttp.Handler {
 		if dependency.OIDCIdentityLink != nil {
 			handler := oidc.NewIdentityLinkHandler(dependency.OIDCIdentityLink, dependency.SecureCookies, logger)
 			api.With(middleware.NoStore).Get("/account/oidc/identities", handler.List)
-			api.With(middleware.NoStore).Post("/account/oidc/{providerKey}/link/start", handler.Start)
+			api.With(middleware.NoStore, middleware.SameOrigin(dependency.SecureCookies)).Post("/account/oidc/{providerKey}/link/start", handler.Start)
 			api.With(middleware.NoStore).Get("/account/oidc/{providerKey}/link/callback", handler.Callback)
+		}
+		if dependency.OIDCIdentityUnlink != nil {
+			handler := oidc.NewIdentityUnlinkHandler(dependency.OIDCIdentityUnlink, logger)
+			api.With(middleware.NoStore, middleware.SameOrigin(dependency.SecureCookies)).Post("/account/oidc/{providerKey}/unlink", handler.Unlink)
+		}
+		if dependency.OIDCUnlinkRecovery != nil {
+			handler := oidc.NewIdentityUnlinkRecoveryHandler(dependency.OIDCUnlinkRecovery, dependency.SecureCookies, logger)
+			api.With(middleware.NoStore, middleware.SameOrigin(dependency.SecureCookies)).Post("/account/oidc/unlink/recovery/prepare", handler.Prepare)
+			api.With(middleware.NoStore, middleware.SameOrigin(dependency.SecureCookies)).Post("/account/oidc/unlink/recovery/execute", handler.Execute)
 		}
 		if dependency.OIDCProvider != nil {
 			oidcHandler := oidc.NewHandler(dependency.OIDCProvider, dependency.OIDCLogin, dependency.SecureCookies, logger)
