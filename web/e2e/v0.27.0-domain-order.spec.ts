@@ -77,8 +77,12 @@ for (const { width, refresh } of [1280, 390].flatMap((width) =>
       await choose(member, preferenceLabel, second)
       const preference = member.waitForResponse((response) => new URL(response.url()).pathname === '/api/v1/user/domain-preference/update')
       await member.getByTestId('domain-preference-save').click()
-      expect((await (await preference).json()).code).toBe(0)
+      const preferenceResponse = await preference
+      expect(preferenceResponse.request().postDataJSON()).toEqual({ domainId: second.id, expectedUpdatedAt: null })
+      expect(await preferenceResponse.json()).toMatchObject({ code: 0, data: { preference: { domainId: second.id } } })
       await expect(member.getByText(/^(域名偏好已保存|Domain preference saved)$/)).toBeVisible()
+      const persistedPreference = await member.request.get('/api/v1/user/domain-preference').then((response) => response.json())
+      expect(persistedPreference).toMatchObject({ code: 0, data: { preference: { domainId: second.id } } })
       await dismiss(member)
       await member.goto('/')
       await expect(member.getByRole('combobox', { name: choiceLabel })).toHaveValue(option(second))
@@ -217,7 +221,11 @@ async function writeOrder(page: Page, domain: Domain, value: number, keyboard: b
 /** Makes an explicit user selection through the actual combobox overlay. */
 async function choose(page: Page, label: RegExp, domain: Domain) {
   await page.getByRole('combobox', { name: label }).press('Enter')
-  await page.getByRole('option', { name: option(domain), exact: true }).click()
+  const choice = page.getByRole('option', { name: option(domain), exact: true })
+  // Focus the target first so Playwright calculates the click point afterward.
+  await choice.focus()
+  await choice.click()
+  await expect(page.getByRole('combobox', { name: label })).toHaveValue(option(domain))
 }
 /** Refreshes mounted domain choices without injecting unrelated identity-request failures. */
 async function refreshChoicesInForeground(page: Page) {
