@@ -219,7 +219,7 @@ func TestIdentityUnlinkRecoveryExecuteAfterOwnerGroupChange(t *testing.T) {
 	blocked := false
 	for time.Now().Before(deadline) && !blocked {
 		var pid int32
-		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where wait_event_type=$1 and query like $2 order by query_start desc limit 1`, "Lock", "%select id from app_user where id =%for update%").Scan(&pid)
+		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where datname=current_database() and wait_event_type=$1 and query like $2 and $3=any(pg_blocking_pids(pid)) order by query_start desc limit 1`, "Lock", "%select id from app_user where id =%for update%", int32(blocker.Conn().PgConn().PID())).Scan(&pid)
 		if err == nil {
 			require.NoError(t, pool.QueryRow(t.Context(), `select cardinality(pg_blocking_pids($1))>0`, pid).Scan(&blocked))
 		}
@@ -275,7 +275,7 @@ func TestIdentityUnlinkRecoverySessionLockWaitPastExpiryDoesNotRevoke(t *testing
 	blocked := false
 	for time.Now().Before(deadline) && !blocked {
 		var pid int32
-		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where wait_event_type='Lock' and query like '%select id, revoked_at, expires_at from session%' order by query_start desc limit 1`).Scan(&pid)
+		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%select id, revoked_at, expires_at from session%' and $1=any(pg_blocking_pids(pid)) order by query_start desc limit 1`, int32(blocker.Conn().PgConn().PID())).Scan(&pid)
 		if err == nil {
 			require.NoError(t, pool.QueryRow(t.Context(), `select cardinality(pg_blocking_pids($1))>0`, pid).Scan(&blocked))
 		}
@@ -335,7 +335,7 @@ func TestIdentityUnlinkRecoveryNonCookieSessionLockWaitPastExpiryDoesNotRevoke(t
 	blocked := false
 	for time.Now().Before(deadline) && !blocked {
 		var pid int32
-		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where wait_event_type='Lock' and query like '%select id from session where user_id%' order by query_start desc limit 1`).Scan(&pid)
+		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%select id from session where user_id%' and $1=any(pg_blocking_pids(pid)) order by query_start desc limit 1`, int32(blocker.Conn().PgConn().PID())).Scan(&pid)
 		if err == nil {
 			require.NoError(t, pool.QueryRow(t.Context(), `select cardinality(pg_blocking_pids($1))>0`, pid).Scan(&blocked))
 		}
