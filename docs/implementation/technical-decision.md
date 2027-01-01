@@ -1,11 +1,11 @@
 # 技术选型决策
 
-> 统一开发进度、已实现能力与验证缺口以 [开发进度](../product/development-status.md) 为入口。v0.101 合同已独立复核通过并冻结；R1 原子登录提交源码切片已实现，本轮本地仅完成 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言尚未在 PostgreSQL 执行，完整版本验收未完成。本轮整合输入 PR #524 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`；整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593；本轮修订候选的完整目标 CI、合并、发布和部署仍未验证。下方旧状态均为对应记录时点的历史快照。
+> 统一开发进度、已实现能力与验证缺口以 [开发进度](../product/development-status.md) 为入口。以下顶部“本轮本地”摘要仅指 PR #524 的历史整合输入 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`，不涵盖后续 Recovery 切片；其整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593。v0.101 合同已独立复核通过并冻结；完整版本验收、当前修订候选的目标 CI、合并、发布和部署仍分别留证。Recovery 的真实 PostgreSQL 证据单独记录在 v0.101 实施段落与验收文档中。下方旧状态均为对应记录时点的历史快照。
 
 
 ## v0.101.0 当前实施与验证缺口（2026-12-31）
 
-[本人解绑技术草案](../superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)比较事务内最终 Session 插入、独立提交时复核不可复用身份代次和账号凭据代次。c9 独立复核通过 R1–R3／P2，发现无记录 recover 重试会迟到撤销新 Session。本轮保留 R1-A 唯一 CommitLogin 在 resolver 事务内最终插入 Session，复用随机源／TTL 与 SQLC，不新增 schema 代次。P1 增加一张 pending／completed 恢复记录表，prepare 无凭据副作用，首次 execute 原子撤 owner 全部 Session 与完成回执，同 ID 重放不再次撤销。缺失及过期 ID 不重建，未知请求需新显式 prepare／execute。全部响应不写登录 Cookie。共享内存门禁覆盖 unlink／link start／改密并跨卸载保留原 unknown。合同已冻结并通过独立设计复核。R1 CommitLogin 生产源码切片已实现，相关非数据库轻量与编译证据见 v0.101 验收第 10 节；解绑与恢复服务未实现，PostgreSQL 验证仍缺失。
+[本人解绑技术草案](../superpowers/specs/2026-12-31-v0.101.0-account-identity-unlink-design.md)比较事务内最终 Session 插入、独立提交时复核不可复用身份代次和账号凭据代次。c9 独立复核通过 R1–R3／P2，发现无记录 recover 重试会迟到撤销新 Session。本轮保留 R1-A 唯一 CommitLogin 在 resolver 事务内最终插入 Session，复用随机源／TTL 与 SQLC，不新增 schema 代次。P1 增加一张 pending／completed 恢复记录表，prepare 无凭据副作用，首次 execute 原子撤 owner 全部 Session 与完成回执，同 ID 重放不再次撤销。缺失及过期 ID 不重建，未知请求需新显式 prepare／execute。全部响应不写登录 Cookie。共享内存门禁覆盖 unlink／link start／改密并跨卸载保留原 unknown。合同已冻结并通过独立设计复核。R1 CommitLogin 与恢复记录 migration、SQLC 查询和内部恢复服务切片已实现。Session.Revoke 先锁目标行后使用数据库时钟写入首次撤销时间，并有真实 PostgreSQL 锁等待测试。恢复真实数据库定向测试覆盖过期 Cookie prepare 拒绝、锁等待跨 expiry、late receipt 保留新 Session 和容量限流。内部服务未注册 route 或应用装配，cleanup batching 真实数据库验证、完整版本验收和准确新 head CI 尚待完成。
 
 ## v0.99.0 单份 CSV 位置预设设计
 

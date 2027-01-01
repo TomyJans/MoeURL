@@ -14,6 +14,7 @@ import (
 	"github.com/TomyJan/MoeURL/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stretchr/testify/require"
 )
 
 // TestSessionServiceCreatesReadsAndRevokesSession verifies session service creates reads and revokes session.
@@ -65,6 +66,62 @@ func TestSessionServiceCreatesReadsAndRevokesSession(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected revoked session to be rejected")
 	}
+}
+
+func TestSessionServiceRevokePreservesFirstDatabaseTimestamp(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	insertAuthUser(t, t.Context(), pool, "00000000-0000-0000-0000-000000000202")
+	service := NewSessionService(pool, time.Hour)
+	session, err := service.Create(t.Context(), "00000000-0000-0000-0000-000000000202")
+	require.NoError(t, err)
+	require.NoError(t, service.Revoke(t.Context(), session.ID))
+	var first time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at from session where id=$1`, session.ID).Scan(&first))
+	require.NoError(t, service.Revoke(t.Context(), session.ID))
+	var second time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at from session where id=$1`, session.ID).Scan(&second))
+	require.Equal(t, first, second)
+}
+
+func TestSessionServiceRevokeTakesTimestampAfterWaitingForRowLock(t *testing.T) {
+	pool := testdb.ProjectMigratedPool(t.Context(), t)
+	insertAuthUser(t, t.Context(), pool, "00000000-0000-0000-0000-000000000203")
+	service := NewSessionService(pool, time.Hour)
+	session, err := service.Create(t.Context(), "00000000-0000-0000-0000-000000000203")
+	require.NoError(t, err)
+
+	blocker, err := pool.Acquire(t.Context())
+	require.NoError(t, err)
+	defer blocker.Release()
+	_, err = blocker.Exec(t.Context(), `begin`)
+	require.NoError(t, err)
+	_, err = blocker.Exec(t.Context(), `select id from session where id=$1 for update`, session.ID)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() { done <- service.Revoke(t.Context(), session.ID) }()
+	deadline := time.Now().Add(5 * time.Second)
+	blocked := false
+	for time.Now().Before(deadline) && !blocked {
+		var pid int32
+		err = pool.QueryRow(t.Context(), `select pid from pg_stat_activity where datname=current_database() and wait_event_type=$1 and query like $2 and $3=any(pg_blocking_pids(pid)) order by query_start desc limit 1`, "Lock", "%with locked as materialized%", int32(blocker.Conn().PgConn().PID())).Scan(&pid)
+		if err == nil {
+			require.NoError(t, pool.QueryRow(t.Context(), `select cardinality(pg_blocking_pids($1))>0`, pid).Scan(&blocked))
+		}
+		if !blocked {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	require.True(t, blocked, "revoke did not wait for the session row lock")
+	var lockReleaseTime time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select clock_timestamp()`).Scan(&lockReleaseTime))
+	_, err = blocker.Exec(t.Context(), `rollback`)
+	require.NoError(t, err)
+	require.NoError(t, <-done)
+
+	var revokedAt time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select revoked_at from session where id=$1`, session.ID).Scan(&revokedAt))
+	require.False(t, revokedAt.Before(lockReleaseTime), "revoked_at was recorded before the row lock was released")
 }
 
 // TestSessionServiceRejectsMissingSession verifies session service rejects missing session.

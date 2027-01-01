@@ -1,11 +1,11 @@
 # MoeURL 产品总览
 
-> 统一开发进度、已实现能力与验证缺口以 [开发进度](development-status.md) 为入口。v0.101 合同已独立复核通过并冻结；R1 原子登录提交源码切片已实现，本轮本地仅完成 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言尚未在 PostgreSQL 执行，完整版本验收未完成。本轮整合输入 PR #524 head 为 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa`；整合输入 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593；本轮修订候选的完整目标 CI、合并、发布和部署仍未验证。下方旧状态均为对应记录时点的历史快照。
+> 统一开发进度、已实现能力与验证缺口以 [开发进度](development-status.md) 为入口。v0.101 合同已独立复核通过并冻结。PR #524 整合输入 `d26d6a9bae3b0c9f20e2ecd7df811781f6fd64aa` 的历史本地验证仅包含 Go 1.26.12 非数据库轻量与编译验证，新增 Provider 等待断言在该本地输入中尚未于 PostgreSQL 执行；其 CI run 53009296942 attempt 2 已全部 11 项成功，单次实际 4 workers E2E 为 593/593。后续内部恢复服务的真实 PostgreSQL 证据及未注册 HTTP handler 分别记录于 v0.101 验收第 16、17 节。各修订候选的目标 CI、合并与 master CI 须独立取得证据，整版验收、发布和部署仍未完成。下方旧状态均为对应记录时点的历史快照。
 
 
 ## v0.101.0 当前实施与验证缺口（2026-12-31）
 
-[v0.101.0 当前实施与验证缺口](scope-v0.101.0.md)建议允许已有可用本地密码入口的本人，证明当前密码后移除一个 OIDC 身份。身份、该来源自动组、全部 Session 和审计保持原子性，原账号与资源保留。纯 OIDC 解绑、替换与合并继续排除。持久 pending／completed prepare／execute 使同 ID 回执不再次撤销，过期或清理后的 ID 不复活。所有 unlink／prepare／execute 响应不写登录 Cookie。R1 原子登录提交切片已实现，解绑及恢复服务尚未实现，整版仍未验收。实际状态与验证证据以开发进度和验收文档为准。下方版本保留各自快照。
+[v0.101.0 当前实施与验证缺口](scope-v0.101.0.md)允许已有可用本地密码入口的本人，证明当前密码后移除一个 OIDC 身份。身份、该来源自动组、全部 Session 和审计保持原子性，原账号与资源保留。纯 OIDC 解绑、替换与合并继续排除。持久 pending／completed prepare／execute 使同 ID 回执不再次撤销，过期或清理后的 ID 不复活。所有 unlink／prepare／execute 响应不写登录 Cookie。R1 原子登录提交、内部解绑服务和内部 Recovery 服务已实现，后者包含 migration、SQLC、PrepareRecovery／ExecuteRecovery 及真实 PostgreSQL 测试；本人身份解绑窄 HTTP handler 亦已集成，但尚未注册 route 或注入 app，Recovery HTTP handler、应用装配、cleanup runner 和前端均未交付，cleanup batching 数据库验证与完整版本验收仍未完成。内部服务与未注册 handler 不构成可访问的完整解绑功能。实际状态与验证证据以开发进度和验收文档为准。下方版本保留各自快照。
 
 ## 当前实施（2026-12-31，v0.100.0）
 
