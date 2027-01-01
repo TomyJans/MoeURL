@@ -121,7 +121,12 @@ for (const language of ['zh-CN', 'en']) for (const [width, height] of [[320, 500
       const row = page.getByTestId('console-link-row')
       const open = async () => {
         await row.getByRole('button', { name: en ? 'More actions' : '更多操作', exact: true }).click()
-        await page.getByRole('menuitem', { name: en ? 'Access settings' : '访问配置', exact: true }).click()
+        const accessSettings = page.getByRole('menuitem', { name: en ? 'Access settings' : '访问配置', exact: true })
+        await expect(accessSettings).toBeVisible()
+        // Focus the target first so Playwright calculates the click point afterward.
+        await accessSettings.focus()
+        await accessSettings.click()
+        await expect(page.getByRole('dialog')).toBeVisible()
       }
       await open()
       const dialog = page.getByRole('dialog'), target = 'https://example.com/' + keyword + '/' + 'long-path-'.repeat(20)
