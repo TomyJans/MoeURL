@@ -73,6 +73,7 @@ github.com/TomyJan/MoeURL/internal/oidc/identity_resolver.go
 github.com/TomyJan/MoeURL/internal/oidc/identity_link_model.go
 github.com/TomyJan/MoeURL/internal/oidc/identity_link_service.go
 github.com/TomyJan/MoeURL/internal/oidc/identity_unlink_service.go
+github.com/TomyJan/MoeURL/internal/oidc/identity_unlink_handler.go
 github.com/TomyJan/MoeURL/internal/oidc/identity_link_handler.go
 github.com/TomyJan/MoeURL/internal/oidc/identity_link_cleanup.go
 github.com/TomyJan/MoeURL/internal/oidc/login_service.go
