@@ -12,6 +12,7 @@ const issuer = `http://127.0.0.1:${e2eOIDCPort}`
 const authorizationEndpoint = `https://127.0.0.1:${Number(e2eOIDCPort) + 1000}/authorize`
 const panel = (page: Page) => page.getByTestId('oidc-identity-link-panel')
 const row = (page: Page, key: string) => panel(page).locator(`[data-provider-key="${key}"]`)
+
 const test = base.extend<{ scenario: Scenario }>({
   scenario: [async ({ request }, use) => {
     await post(request, '/api/v1/auth/login', { username: e2eAdminUsername, password: e2eAdminPassword })
@@ -58,6 +59,33 @@ test.describe.configure({ mode: 'parallel' })
 // Only this isolated suite trusts the deliberately public test IdP certificate.
 test.use({ serviceWorkers: 'block', ignoreHTTPSErrors: true })
 
+test('recovers one explicit unlink operation after a lost unlink response without replaying unlink', async ({ page, scenario }) => {
+  const account = await scenario.account(), provider = await scenario.provider()
+  await login(page, account)
+  await begin(page, provider.key); await confirm(page)
+  await expect(row(page, provider.key)).toContainText('已绑定')
+  let unlinkRequests = 0
+  await page.route(`**/api/v1/account/oidc/${provider.key}/unlink`, async route => {
+    unlinkRequests += 1
+    await route.abort('connectionreset')
+  })
+  await beginUnlink(page, provider.key)
+  await page.getByRole('dialog').getByLabel('当前密码', { exact: true }).fill(password)
+  await page.getByRole('dialog').getByRole('button', { name: '验证并解绑' }).click()
+  await expect(panel(page)).toContainText('解绑结果尚未确认')
+  expect(unlinkRequests).toBe(1)
+  await page.unroute(`**/api/v1/account/oidc/${provider.key}/unlink`)
+  const prepare = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/unlink/recovery/prepare'))
+  await page.getByRole('button', { name: '准备恢复操作' }).click()
+  expect((await (await prepare).json()).data.operationId).toMatch(/^[0-9a-f-]{36}$/)
+  await page.getByRole('button', { name: '执行所选恢复操作' }).click()
+  await expect(page).toHaveURL(/\/login\?redirect=\/profile$/)
+  expect(unlinkRequests).toBe(1)
+  await login(page, account)
+  await expect(row(page, provider.key)).toContainText('Linked')
+})
+
+
 for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
   test(`personal account can start OIDC binding ${locale} ${width}`, async ({ page, scenario }, info) => {
     const account = await scenario.account(), provider = await scenario.provider(true)
@@ -75,7 +103,7 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en']) {
     await expect(panel(page).getByRole('heading', { name: locale === 'en' ? 'External login accounts' : '外部登录账号' })).toBeVisible()
     await begin(page, provider.key)
     await expectNoHorizontalOverflow(page)
-    await expect(page.getByRole('dialog').getByText(locale === 'en' ? /Self-service unlinking/ : /尚无自助解绑/)).toBeVisible()
+    await expect(page.getByRole('dialog').getByText(locale === 'en' ? /This adds a sign-in method/ : /本次将为当前 MoeURL 账号增加登录方式/)).toBeVisible()
     const cancel = page.getByRole('dialog').getByRole('button', { name: /^(取消|Cancel)$/ })
     await cancel.focus(); await expect(cancel).toBeFocused()
     const proceed = page.getByRole('dialog').getByRole('button', { name: /^(验证并继续|Verify and continue)$/ })
@@ -436,6 +464,10 @@ async function login(page: Page, account: { username: string }, rawPassword = pa
 /** Starts at the row action and waits for the confirmation. */
 async function begin(page: Page, key: string) {
   await row(page, key).getByRole('button', { name: /^(绑定|Link)$/, exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+}
+async function beginUnlink(page: Page, key: string) {
+  await row(page, key).getByRole('button', { name: /^(解绑|Unlink)$/, exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
 }
 /** Submits the original password through the visible form. */

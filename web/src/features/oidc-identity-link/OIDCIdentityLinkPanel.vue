@@ -4,11 +4,20 @@
     <p>{{ t('oidcIdentityLink.description') }}</p>
     <v-alert v-if="callbackMessage" type="info" variant="tonal" role="status">{{ t(`oidcIdentityLink.${callbackMessage}`) }}</v-alert>
     <v-progress-linear v-if="eligible && query.isPending.value" indeterminate />
-    <v-alert v-else-if="eligible && query.isError.value" type="error" variant="tonal">
+    <v-alert v-if="eligible && unknown" type="warning" variant="tonal" role="status">
+      <p>{{ t('oidcIdentityLink.resultUnknown') }}</p>
+      <p>{{ t('oidcIdentityLink.recoveryWarning') }}</p>
+      <div class="oidc-identity-link__actions">
+        <v-btn variant="tonal" :disabled="recovering" :loading="recovering" @click="recover">{{ operationId ? t('oidcIdentityLink.executeRecovery') : t('oidcIdentityLink.prepareRecovery') }}</v-btn>
+      </div>
+      <p v-if="operationId" role="status">{{ t('oidcIdentityLink.recoveryPrepared') }}</p>
+      <p v-if="recoveryError" role="alert">{{ t('oidcIdentityLink.recoveryFailed') }}</p>
+    </v-alert>
+    <v-alert v-if="eligible && !unknown && query.isError.value" type="error" variant="tonal">
       {{ t('oidcIdentityLink.loadFailed') }}
       <v-btn variant="text" :disabled="query.isFetching.value" @click="query.refetch()">{{ t('oidcIdentityLink.retry') }}</v-btn>
     </v-alert>
-    <template v-else-if="eligible && directory">
+    <template v-else-if="eligible && directory && !unknown">
       <p v-if="directory.reauthenticationRequired">{{ t('oidcIdentityLink.reauthenticationRequired') }}</p>
       <p v-else-if="directory.canLink && !directory.requiresPassword">{{ t('oidcIdentityLink.recentAuthentication') }}</p>
       <p v-else-if="!directory.canLink">{{ t('oidcIdentityLink.passwordRequired') }}</p>
@@ -21,9 +30,25 @@
             <span v-if="!provider.available">{{ t('oidcIdentityLink.unavailable') }}</span>
           </div>
           <v-btn v-if="directory.canLink && provider.available && !provider.linked" :disabled="locked" variant="tonal" @click="begin(provider.key)">{{ t('oidcIdentityLink.link') }}</v-btn>
+          <v-btn v-if="directory.canUnlink && provider.linked" :disabled="locked || unknown" variant="text" @click="beginUnlink(provider.key)">{{ t('oidcIdentityLink.unlink') }}</v-btn>
         </li>
       </ul>
     </template>
+    <v-dialog :model-value="unlinkSelected !== null" max-width="560" scrollable @update:model-value="closeUnlink">
+      <v-card>
+        <v-card-title class="oidc-identity-link__dialog-title">{{ t('oidcIdentityLink.unlinkTitle') }}</v-card-title>
+        <v-card-text>
+          <form id="oidc-identity-unlink-form" data-testid="oidc-identity-unlink-form" class="oidc-identity-link__form" novalidate @submit.prevent="submitUnlink">
+            <p>{{ t('oidcIdentityLink.unlinkWarning') }}</p>
+            <v-text-field v-if="directory?.requiresPassword" v-model="currentPassword" :label="t('oidcIdentityLink.currentPassword')" :error-messages="errors.currentPassword" :disabled="pending" type="password" autocomplete="current-password" variant="outlined" />
+          </form>
+        </v-card-text>
+        <v-card-actions class="oidc-identity-link__actions">
+          <v-btn type="button" variant="text" @click="closeUnlink">{{ t('oidcIdentityLink.cancel') }}</v-btn>
+          <v-btn type="submit" form="oidc-identity-unlink-form" color="error" :disabled="locked || unknown" :loading="pending">{{ t('oidcIdentityLink.unlinkConfirm') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
     <v-dialog :model-value="selected !== null" max-width="560" scrollable @update:model-value="closeConfirmation">
       <v-card>
         <v-card-title class="oidc-identity-link__dialog-title">{{ t('oidcIdentityLink.confirmTitle') }}</v-card-title>
@@ -50,7 +75,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { toast } from 'vue-sonner'
-import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, type OIDCIdentityLinkInput } from '@/entities/oidc/identity-link'
+import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, hasOIDCIdentityUnknown, hasOIDCIdentityUnknownForEpoch, hasOIDCIdentityRecoveryReceipt as hasRecoveryReceipt, getOIDCIdentityRecoveryOperation, setOIDCIdentityInFlight, clearOIDCIdentityInFlight, clearOIDCIdentityInFlightForEpoch, setOIDCIdentityRecoveryInFlight, setOIDCIdentityRecoveryOperation, clearOIDCIdentityUnknown, oidcIdentityRecoveryRevision, type OIDCIdentityLinkInput, type OIDCIdentityUnlinkInput } from '@/entities/oidc/identity-link'
 import { ApiClientError } from '@/shared/api/client'
 import { useAccountIdentity, revokeAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 
@@ -63,11 +88,16 @@ const client = useQueryClient()
 const identity = useAccountIdentity()
 const mounted = ref(true)
 const pending = ref(false)
+const recovering = ref(false)
+const recoveryError = ref(false)
+const unknown = computed(() => { const revision = oidcIdentityRecoveryRevision.value; return revision >= 0 && hasOIDCIdentityUnknownForEpoch(props.userId, identity.scope.value.epoch) })
+const operationId = computed(() => { const revision = oidcIdentityRecoveryRevision.value; return revision >= 0 ? getOIDCIdentityRecoveryOperation(props.userId) : undefined })
 const revoked = ref(false)
 const selected = ref<string | null>(null)
+const unlinkSelected = ref<string | null>(null)
 const { values, errors, defineField, setErrors, resetForm } = useForm({ initialValues: { currentPassword: '' } })
 const [currentPassword] = defineField('currentPassword')
-let requestInput: OIDCIdentityLinkInput | undefined
+let requestInput: OIDCIdentityLinkInput | OIDCIdentityUnlinkInput | undefined
 let sequence = 0
 const passwordSchema = z.string().refine(value => value.length > 0 && !/[\uD800-\uDFFF]/u.test(value) && new globalThis.TextEncoder().encode(value).length <= 4096)
 const eligible = computed(() => mounted.value && props.active && !revoked.value && !!props.userId && identity.scope.value.userId === props.userId)
@@ -86,7 +116,7 @@ const query = useQuery({
   /** Captures this login epoch before HTTP and checks it again before publishing. */
   async queryFn({ signal, queryKey: [, , userId, epoch] }) {
     const owner = identity.scope.value
-    if (signal.aborted || !eligible.value || owner.userId !== userId || owner.epoch !== epoch) throw new Error('Identity unavailable')
+    if (signal.aborted || !eligible.value || (hasOIDCIdentityUnknown(userId) && !hasRecoveryReceipt(userId)) || owner.userId !== userId || owner.epoch !== epoch) throw new Error('Identity unavailable')
     try {
       const value = await getOIDCIdentities(owner.userId)
       if (signal.aborted || !identity.isCurrent(owner) || !eligible.value) throw new Error('Identity unavailable')
@@ -98,7 +128,7 @@ const query = useQuery({
   },
 })
 const directory = query.data
-const locked = computed(() => !eligible.value || pending.value || query.isFetching.value || query.isError.value || !directory.value?.canLink || directory.value?.reauthenticationRequired)
+const locked = computed(() => !eligible.value || pending.value || recovering.value || unknown.value || query.isFetching.value || query.isError.value || (!directory.value?.canLink && !directory.value?.canUnlink) || directory.value?.reauthenticationRequired)
 /** Keeps upstream protocol details and secrets outside the query error tree. */
 function directoryUnavailable() { return new Error('Identity directory unavailable') }
 watch(identity.scope, (_owner, previous) => {
@@ -120,6 +150,14 @@ function closeConfirmation() {
   resetForm({ values: { currentPassword: '' } })
   if (requestInput) { if (requestInput.currentPassword !== undefined) requestInput.currentPassword = ''; requestInput = undefined }
 }
+function closeUnlink() {
+  sequence += 1; unlinkSelected.value = null; pending.value = false; resetForm({ values: { currentPassword: '' } })
+  if (requestInput) { if ('currentPassword' in requestInput) requestInput.currentPassword = ''; requestInput = undefined }
+}
+function beginUnlink(key: string) {
+  if (locked.value || !directory.value?.canUnlink || !directory.value.providers.some(row => row.key === key && row.linked)) return
+  closeUnlink(); unlinkSelected.value = key
+}
 
 /** Opens confirmation only from a fresh, available, unlinked provider row. */
 function begin(key: string) {
@@ -130,6 +168,8 @@ function begin(key: string) {
 
 /** Revokes only the request's current identity and avoids routing a later login away. */
 async function expireSession() {
+  const owner = identity.scope.value
+  if (!identity.isCurrent(owner)) return
   emit('sessionRevoked')
   revoked.value = true
   closeConfirmation()
@@ -137,13 +177,13 @@ async function expireSession() {
   const guest = identity.scope.value
   client.removeQueries({ predicate: entry => entry.queryKey[0] !== 'auth' || entry.queryKey[1] !== 'me' })
   await cancelled
-  if (!mounted.value || !identity.isCurrent(guest)) return
+  if (!mounted.value || !identity.isCurrent(guest) || guest.userId) return
   await router.replace('/login?redirect=/profile')
 }
 
 /** Sends one direct request and permits navigation only while its exact owner remains active. */
 async function submit() {
-  if (locked.value || !selected.value) return
+  if (locked.value || !selected.value || unknown.value) return
   if (directory.value?.requiresPassword && !passwordSchema.safeParse(values.currentPassword).success) { setErrors({ currentPassword: t('oidcIdentityLink.invalidPassword') }); return }
   const owner = identity.scope.value
   const provider = selected.value
@@ -164,8 +204,9 @@ async function submit() {
       }
     } finally { result.authorizationUrl = '' }
   } catch (error) {
-    if (!identity.isCurrent(owner) || !eligible.value) return
+    if (!identity.isCurrent(owner) || !eligible.value) { clearOIDCIdentityInFlightForEpoch(owner.userId, owner.epoch); return }
     if (error instanceof ApiClientError && error.code === 401) { await expireSession(); return }
+    if (!(error instanceof ApiClientError) || error.code === 900000 || error.code === 500) { setOIDCIdentityInFlight(owner.userId, true, owner.epoch); toast.error(t('oidcIdentityLink.failed')); closeConfirmation(); return }
     if (request !== sequence) return
     const code = error instanceof ApiClientError ? error.code : 0
     const messages: Record<number, string> = { 100001: 'invalid', 110101: 'wrongPassword', 110103: 'rateLimited', 110105: 'passwordRequired', 120001: 'notAllowed', 340101: 'unavailable', 340106: 'conflict', 340107: 'notAllowed', 340108: 'reauthenticationRequired', 340104: 'unavailable' }
@@ -174,7 +215,59 @@ async function submit() {
     void query.refetch()
   } finally {
     if (input.currentPassword !== undefined) input.currentPassword = ''
+    clearOIDCIdentityInFlightForEpoch(owner.userId, owner.epoch)
   }
+}
+async function submitUnlink() {
+  if (locked.value || unknown.value || !unlinkSelected.value || !directory.value?.canUnlink) return
+  if (directory.value.requiresPassword && !passwordSchema.safeParse(values.currentPassword).success) { setErrors({ currentPassword: t('oidcIdentityLink.invalidPassword') }); return }
+  const owner = identity.scope.value
+  const provider = unlinkSelected.value
+  if (!directory.value.providers.some(row => row.key === provider && row.linked)) return
+  const input: OIDCIdentityUnlinkInput = { currentPassword: directory.value.requiresPassword ? values.currentPassword : '' }
+  requestInput = input; setOIDCIdentityInFlight(owner.userId, false, owner.epoch); pending.value = true
+  try {
+    await unlinkOIDCIdentity(owner.userId, provider, input)
+    setOIDCIdentityInFlight(owner.userId, true, owner.epoch); emit('sessionRevoked'); revoked.value = true; closeUnlink()
+    if (!identity.isCurrent(owner) || !eligible.value) return
+    await expireSession()
+  } catch (error) {
+    if (error instanceof ApiClientError && error.code === 401) {
+      if (identity.isCurrent(owner) && eligible.value) await expireSession()
+    } else if (error instanceof ApiClientError && error.code !== 900000 && error.code !== 500) {
+      clearOIDCIdentityInFlight(owner.userId)
+      if (identity.isCurrent(owner) && eligible.value) { toast.error(t(`oidcIdentityLink.${error.code === 110101 ? 'wrongPassword' : error.code === 110103 ? 'rateLimited' : 'failed'}`)); closeUnlink(); void query.refetch() }
+    } else {
+      setOIDCIdentityInFlight(owner.userId, true, owner.epoch)
+      if (identity.isCurrent(owner) && eligible.value) { recoveryError.value = false; closeUnlink() }
+    }
+  } finally { if (input.currentPassword !== undefined) input.currentPassword = ''; pending.value = false }
+}
+async function recover() {
+  if (!eligible.value || !unknown.value || recovering.value) return
+  const owner = identity.scope.value; recovering.value = true; recoveryError.value = false; setOIDCIdentityRecoveryInFlight(owner.userId, true)
+  try {
+    let id = operationId.value
+    if (!id) {
+      const prepared = await prepareOIDCIdentityUnlinkRecovery(owner.userId)
+      if (!identity.isCurrent(owner) || !eligible.value) return
+      id = prepared.operationId
+      setOIDCIdentityRecoveryOperation(owner.userId, id, owner.epoch)
+      return
+    }
+    await executeOIDCIdentityUnlinkRecovery(owner.userId, id)
+    if (operationId.value !== id) return
+    clearOIDCIdentityUnknown(owner.userId); recoveryError.value = false
+    if (!identity.isCurrent(owner) || !eligible.value) return
+    revoked.value = true
+    await expireSession()
+  } catch (error) {
+    if (identity.isCurrent(owner) && eligible.value) {
+      recoveryError.value = true
+      // 340106 is a generic provider conflict. It can represent an owner mismatch
+      // or another invalid operation state, so retain the ID for an explicit retry.
+    }
+  } finally { recovering.value = false; setOIDCIdentityRecoveryInFlight(owner.userId, false) }
 }
 </script>
 

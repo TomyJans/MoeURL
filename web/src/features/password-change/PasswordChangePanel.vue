@@ -38,6 +38,8 @@ import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { toast } from 'vue-sonner'
 import { changePassword, getPasswordStatus, type ChangePasswordInput } from '@/entities/auth/password'
+import { hasOIDCIdentityInFlight, hasOIDCIdentityUnknownForEpoch, oidcIdentityRecoveryRevision } from '@/entities/oidc/identity-link'
+import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 import { ApiClientError } from '@/shared/api/client'
 import { revokeAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 
@@ -45,9 +47,14 @@ const { t } = useI18n()
 const router = useRouter()
 const emit = defineEmits<{ sessionRevoked: [] }>()
 const client = useQueryClient()
+const accountIdentity = useAccountIdentity()
 const status = useQuery({ queryKey: ['auth', 'password', 'status'], queryFn: getPasswordStatus, retry: false })
 const pending = ref(false)
-const locked = computed(() => pending.value || status.isFetching.value)
+const locked = computed(() => {
+  const revision = oidcIdentityRecoveryRevision.value
+  const userId = (client.getQueryData<{ user?: { id?: string } }>(['auth', 'me']))?.user?.id ?? ''
+  return pending.value || status.isFetching.value || (revision >= 0 && (hasOIDCIdentityUnknownForEpoch(userId, accountIdentity.scope.value.epoch) || (hasOIDCIdentityInFlight(userId) && !hasOIDCIdentityUnknownForEpoch(userId, accountIdentity.scope.value.epoch))))
+})
 const { values, errors, defineField, setErrors, resetForm } = useForm({
   initialValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
 })

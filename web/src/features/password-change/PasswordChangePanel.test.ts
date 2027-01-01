@@ -4,6 +4,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { changePassword, getPasswordStatus } from '@/entities/auth/password'
+import { setOIDCIdentityInFlight, clearOIDCIdentityUnknown } from '@/entities/oidc/identity-link'
 import { ApiClientError } from '@/shared/api/client'
 import { componentStubs } from '@/test/component-stubs'
 import PasswordChangePanel from './PasswordChangePanel.vue'
@@ -60,6 +61,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getPasswordStatus).mockResolvedValue({ canChangePassword: true })
   vi.mocked(changePassword).mockResolvedValue({ changed: true })
+  clearOIDCIdentityUnknown('00000000-0000-4000-8000-000000000096')
 })
 afterEach(() => {
   cleanup()
@@ -67,6 +69,18 @@ afterEach(() => {
 })
 
 describe('PasswordChangePanel', () => {
+  it('blocks password change while the same account has an unresolved unlink result', async () => {
+    setOIDCIdentityInFlight('00000000-0000-4000-8000-000000000096', true)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    client.setQueryData(['auth', 'me'], { user: { id: '00000000-0000-4000-8000-000000000096', username: 'alice', group: 'user', nickname: '', permissions: [] } })
+    mountPanel(client)
+    await screen.findByTestId('password-change-form')
+    await fireEvent.update(screen.getByLabelText('passwordChange.currentPassword'), 'old')
+    await fireEvent.update(screen.getByLabelText('passwordChange.newPassword'), 'newpassword')
+    await fireEvent.update(screen.getByLabelText('passwordChange.confirmPassword'), 'newpassword')
+    await submit()
+    expect(changePassword).not.toHaveBeenCalled()
+  })
   it('waits for authoritative status before showing a form', async () => {
     const status = deferred<{ canChangePassword: boolean }>()
     vi.mocked(getPasswordStatus).mockReturnValue(status.promise)

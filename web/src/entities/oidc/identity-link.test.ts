@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiGet, apiPost } from '@/shared/api/client'
-import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, validateAuthorizationURL } from './identity-link'
+import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, validateAuthorizationURL, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, clearOIDCIdentityUnknown, setOIDCIdentityInFlight, hasOIDCIdentityUnknown } from './identity-link'
 
 vi.mock('@/shared/api/client', async importOriginal => ({ ...await importOriginal<typeof import('@/shared/api/client')>(), apiGet: vi.fn(), apiPost: vi.fn() }))
 const user = '00000000-0000-4000-8000-000000000096'
@@ -9,17 +9,33 @@ const envelope = (data: unknown) => ({ code: 0, message: 'OK', meta: {}, data })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('OIDC identity linking API', () => {
+  it('posts unlink and exact recovery contracts with identity header and blocks link while unresolved', async () => {
+    clearOIDCIdentityUnknown(user)
+    vi.mocked(apiPost).mockResolvedValueOnce(envelope({ unlinked: true }))
+    await expect(unlinkOIDCIdentity(user, 'company', { currentPassword: 'old' })).resolves.toEqual({ unlinked: true })
+    expect(apiPost).toHaveBeenLastCalledWith('/account/oidc/company/unlink', { currentPassword: 'old' }, undefined, { 'X-MoeURL-Expected-User-ID': user })
+    setOIDCIdentityInFlight(user, true)
+    await expect(startOIDCIdentityLink(user, 'company', {})).rejects.toMatchObject({ code: 100001 })
+    vi.mocked(apiPost).mockResolvedValueOnce(envelope({ operationId: 'd9428888-122b-4d2b-9000-1a2b3c4d5e6f', expiresAt: '2026-12-30T00:05:00Z' }))
+    const prepared = await prepareOIDCIdentityUnlinkRecovery(user)
+    expect(apiPost).toHaveBeenLastCalledWith('/account/oidc/unlink/recovery/prepare', {}, undefined, { 'X-MoeURL-Expected-User-ID': user })
+    vi.mocked(apiPost).mockResolvedValueOnce(envelope({ recovered: true }))
+    await expect(executeOIDCIdentityUnlinkRecovery(user, prepared.operationId)).resolves.toEqual({ recovered: true })
+    expect(apiPost).toHaveBeenLastCalledWith('/account/oidc/unlink/recovery/execute', { operationId: prepared.operationId }, undefined, { 'X-MoeURL-Expected-User-ID': user })
+    expect(hasOIDCIdentityUnknown(user)).toBe(true)
+    clearOIDCIdentityUnknown(user)
+  })
   it('reads strict directory with one expected identity header', async () => {
-    vi.mocked(apiGet).mockResolvedValue(envelope({ canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] }))
-    await expect(getOIDCIdentities(user)).resolves.toEqual({ canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] })
+    vi.mocked(apiGet).mockResolvedValue(envelope({ canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] }))
+    await expect(getOIDCIdentities(user)).resolves.toEqual({ canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] })
     expect(apiGet).toHaveBeenLastCalledWith('/account/oidc/identities', { 'X-MoeURL-Expected-User-ID': user })
   })
   it.each([
-    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider], subject: 'private' },
-    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, email: 'private' }] },
-    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider, provider] },
-    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, key: '../bad' }] },
-    { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, available: 'true' }] },
+    { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider], subject: 'private' },
+    { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, email: 'private' }] },
+    { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider, provider] },
+    { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, key: '../bad' }] },
+    { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...provider, available: 'true' }] },
     { providers: [] },
   ])('rejects malformed or private directory fields %#', async data => {
     vi.mocked(apiGet).mockResolvedValue(envelope(data))

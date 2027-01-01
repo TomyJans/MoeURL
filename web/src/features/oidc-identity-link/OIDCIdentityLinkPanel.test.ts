@@ -6,17 +6,17 @@ import { createI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { componentStubs } from '@/test/component-stubs'
 import { ApiClientError } from '@/shared/api/client'
-import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, type OIDCIdentityDirectory } from '@/entities/oidc/identity-link'
+import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, hasOIDCIdentityUnknown, getOIDCIdentityRecoveryOperation, clearOIDCIdentityUnknown, type OIDCIdentityDirectory } from '@/entities/oidc/identity-link'
 import OIDCIdentityLinkPanel from './OIDCIdentityLinkPanel.vue'
 
 const state = vi.hoisted(() => ({ replace: vi.fn(), query: {} as Record<string, unknown> }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/profile', query: state.query }), useRouter: () => ({ replace: state.replace }) }))
 vi.mock('vue-sonner', () => ({ toast: { error: vi.fn() } }))
-vi.mock('@/entities/oidc/identity-link', async original => ({ ...await original<typeof import('@/entities/oidc/identity-link')>(), getOIDCIdentities: vi.fn(), startOIDCIdentityLink: vi.fn(), navigateOIDCIdentityLink: vi.fn() }))
+vi.mock('@/entities/oidc/identity-link', async original => ({ ...await original<typeof import('@/entities/oidc/identity-link')>(), getOIDCIdentities: vi.fn(), startOIDCIdentityLink: vi.fn(), unlinkOIDCIdentity: vi.fn(), prepareOIDCIdentityUnlinkRecovery: vi.fn(), executeOIDCIdentityUnlinkRecovery: vi.fn(), navigateOIDCIdentityLink: vi.fn() }))
 
 const alice = '00000000-0000-4000-8000-000000000096'
 const bob = '00000000-0000-4000-8000-000000000097'
-const directory: OIDCIdentityDirectory = { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ key: 'company', displayName: 'Company', linked: false, available: true }] }
+const directory: OIDCIdentityDirectory = { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ key: 'company', displayName: 'Company', linked: false, available: true }] }
 const clients: QueryClient[] = []
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -43,6 +43,90 @@ beforeEach(() => {
   state.query = {}
   vi.mocked(getOIDCIdentities).mockResolvedValue(directory)
   vi.mocked(startOIDCIdentityLink).mockResolvedValue({ authorizationUrl: 'https://id.example/authorize?state=once', expiresAt: '2026-12-30T00:05:00Z' })
+  vi.mocked(unlinkOIDCIdentity).mockResolvedValue({ unlinked: true })
+  vi.mocked(prepareOIDCIdentityUnlinkRecovery).mockResolvedValue({ operationId: 'd9428888-122b-4d2b-9000-1a2b3c4d5e6f', expiresAt: '2026-12-30T00:05:00Z' })
+  vi.mocked(executeOIDCIdentityUnlinkRecovery).mockResolvedValue({ recovered: true })
+  clearOIDCIdentityUnknown(alice); clearOIDCIdentityUnknown(bob)
+})
+it('shows self unlink only for a linked row and removes it once after explicit password confirmation', async () => {
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
+  mount()
+  await screen.findByText('Company')
+  expect(screen.getByText('oidcIdentityLink.unlink')).toBeTruthy()
+  await fireEvent.click(screen.getByText('oidcIdentityLink.unlink'))
+  await fireEvent.update(screen.getByLabelText('oidcIdentityLink.currentPassword'), ' old 密码 ')
+  await fireEvent.submit(screen.getByTestId('oidc-identity-unlink-form'))
+  await waitFor(() => expect(unlinkOIDCIdentity).toHaveBeenCalledTimes(1))
+  expect(vi.mocked(unlinkOIDCIdentity).mock.calls[0]![2].currentPassword).toBe('')
+  await waitFor(() => expect(hasOIDCIdentityUnknown(alice)).toBe(true))
+})
+it('keeps unknown across unmount, prepares and executes only explicit selected recovery id', async () => {
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
+  vi.mocked(unlinkOIDCIdentity).mockRejectedValue(new Error('timeout'))
+  const view = mount(); await screen.findByText('Company')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.unlink'))
+  await fireEvent.update(screen.getByLabelText('oidcIdentityLink.currentPassword'), 'pw')
+  await fireEvent.submit(screen.getByTestId('oidc-identity-unlink-form'))
+  await screen.findByText('oidcIdentityLink.resultUnknown')
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  view.unmount()
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  const again = mount(); await screen.findByText('oidcIdentityLink.resultUnknown')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.prepareRecovery'))
+  await screen.findByText('oidcIdentityLink.recoveryPrepared')
+  expect(getOIDCIdentityRecoveryOperation(alice)).toBe('d9428888-122b-4d2b-9000-1a2b3c4d5e6f')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.executeRecovery'))
+  await waitFor(() => expect(executeOIDCIdentityUnlinkRecovery).toHaveBeenCalledWith(alice, 'd9428888-122b-4d2b-9000-1a2b3c4d5e6f'))
+  expect(hasOIDCIdentityUnknown(alice)).toBe(false)
+  again.unmount()
+})
+it('retains a prepared recovery id after generic conflict because it does not prove expiry', async () => {
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
+  vi.mocked(unlinkOIDCIdentity).mockRejectedValue(new Error('timeout'))
+  mount(); await screen.findByText('Company')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.unlink'))
+  await fireEvent.update(screen.getByLabelText('oidcIdentityLink.currentPassword'), 'pw')
+  await fireEvent.submit(screen.getByTestId('oidc-identity-unlink-form'))
+  await screen.findByText('oidcIdentityLink.resultUnknown')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.prepareRecovery'))
+  await screen.findByText('oidcIdentityLink.recoveryPrepared')
+  vi.mocked(executeOIDCIdentityUnlinkRecovery).mockRejectedValueOnce(new ApiClientError(340106, 'conflict'))
+  await fireEvent.click(screen.getByText('oidcIdentityLink.executeRecovery'))
+  await screen.findByText('oidcIdentityLink.recoveryFailed')
+  expect(getOIDCIdentityRecoveryOperation(alice)).toBe('d9428888-122b-4d2b-9000-1a2b3c4d5e6f')
+  expect(screen.queryByText('oidcIdentityLink.prepareRecovery')).toBeNull()
+})
+it('does not let an old unlink 401 revoke a same-user new login epoch', async () => {
+  const request = deferred<{ unlinked: true }>()
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
+  vi.mocked(unlinkOIDCIdentity).mockReturnValue(request.promise)
+  const view = mount()
+  await screen.findByText('Company')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.unlink'))
+  await fireEvent.update(screen.getByLabelText('oidcIdentityLink.currentPassword'), 'pw')
+  await fireEvent.submit(screen.getByTestId('oidc-identity-unlink-form'))
+  const input = vi.mocked(unlinkOIDCIdentity).mock.calls[0]![2]
+  identity(view.client, '')
+  identity(view.client, alice)
+  await view.rerender({ userId: alice, active: true })
+  request.reject(new ApiClientError(401, 'old session'))
+  await request.promise.catch(() => undefined)
+  expect(input.currentPassword).toBe('')
+  expect(view.client.getQueryData(['auth', 'me'])).toMatchObject({ user: { id: alice } })
+  expect(state.replace).not.toHaveBeenCalled()
+  expect(hasOIDCIdentityUnknown(alice)).toBe(false)
+})
+it('keeps an uncertain link-start gate and requires explicit recovery instead of retrying start', async () => {
+  vi.mocked(startOIDCIdentityLink).mockRejectedValue(new Error('connection reset'))
+  mount(); await open(); await fill(); await submit()
+  await screen.findByText('oidcIdentityLink.resultUnknown')
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  await fireEvent.click(screen.getByText('oidcIdentityLink.prepareRecovery'))
+  await screen.findByText('oidcIdentityLink.recoveryPrepared')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.executeRecovery'))
+  await waitFor(() => expect(executeOIDCIdentityUnlinkRecovery).toHaveBeenCalledTimes(1))
+  expect(startOIDCIdentityLink).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/login?redirect=/profile'))
 })
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()) })
 
@@ -67,7 +151,7 @@ it('waits for the directory and retries a persistent read failure', async () => 
   expect(getOIDCIdentities).toHaveBeenCalledTimes(2)
 })
 it('shows empty and OIDC-only states without a write action', async () => {
-  vi.mocked(getOIDCIdentities).mockResolvedValue({ canLink: false, requiresPassword: false, reauthenticationRequired: false, providers: [] })
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ canLink: false, canUnlink: false, requiresPassword: false, reauthenticationRequired: false, providers: [] })
   mount()
   await screen.findByText('oidcIdentityLink.empty')
   expect(screen.getByText('oidcIdentityLink.passwordRequired')).toBeTruthy()
@@ -91,7 +175,7 @@ it('requires a new normal OIDC login when the session is outside the window', as
   expect(startOIDCIdentityLink).not.toHaveBeenCalled()
 })
 it('shows linked unavailable providers without replacement or unlink', async () => {
-  vi.mocked(getOIDCIdentities).mockResolvedValue({ canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...directory.providers[0]!, linked: true, available: false }] })
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...directory.providers[0]!, linked: true, available: false }] })
   mount()
   await screen.findByText('oidcIdentityLink.unavailable')
   expect(screen.getByText('oidcIdentityLink.linked')).toBeTruthy()
@@ -253,7 +337,7 @@ it.each([{ available: false }, { linked: true }, { key: 'other' }])('rechecks a 
   const { client } = mount()
   await open(); await fill()
   const query = client.getQueryCache().find({ queryKey: ['account', 'oidc-identities'], exact: false })!
-  client.setQueryData(query.queryKey, { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...directory.providers[0], ...change }] })
+  client.setQueryData(query.queryKey, { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...directory.providers[0], ...change }] })
   await submit()
   expect(startOIDCIdentityLink).not.toHaveBeenCalled()
 })
@@ -261,7 +345,7 @@ it.each([{ available: false }, { linked: true }, { key: 'other' }])('rechecks a 
   const { client } = mount()
   const button = await screen.findByText('oidcIdentityLink.link')
   const query = client.getQueryCache().find({ queryKey: ['account', 'oidc-identities'], exact: false })!
-  client.setQueryData(query.queryKey, { canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...directory.providers[0], ...change }] })
+  client.setQueryData(query.queryKey, { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ ...directory.providers[0], ...change }] })
   await fireEvent.click(button)
   expect(screen.queryByTestId('oidc-identity-link-form')).toBeNull()
 })

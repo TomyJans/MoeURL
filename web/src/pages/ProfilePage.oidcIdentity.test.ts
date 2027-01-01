@@ -23,7 +23,7 @@ it.each(['read', 'start'] as const)('keeps guest identity after a late nickname 
   const response = (data: unknown, status = 200) => new Response(JSON.stringify({ code: status === 200 ? 0 : status, message: '', data }), { status })
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path === '/api/v1/user/profile/update') { saveStarted = true; return new Promise<Response>(resolve => { finishSave = resolve }) }
-    if (path === '/api/v1/account/oidc/identities') return expired ? response(null, 401) : response({ canLink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ key: 'company', displayName: 'Company', available: true, linked: false }] })
+    if (path === '/api/v1/account/oidc/identities') return expired ? response(null, 401) : response({ canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ key: 'company', displayName: 'Company', available: true, linked: false }] })
     if (path === '/api/v1/account/oidc/company/link/start') return response(null, 401)
     if (path === '/api/v1/auth/me') return response({ user: expired ? { id: '', username: 'guest', nickname: '', group: 'guest', permissions: [] } : user })
     throw new Error('Unexpected request ' + path)
