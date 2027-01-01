@@ -16,6 +16,7 @@ import (
 	"github.com/TomyJan/MoeURL/internal/auth"
 	appdb "github.com/TomyJan/MoeURL/internal/db"
 	"github.com/TomyJan/MoeURL/internal/db/sqlc"
+	"github.com/TomyJan/MoeURL/internal/loginpolicy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -34,6 +35,7 @@ type identityLinkDatabase interface {
 type IdentityLinkService struct {
 	database                  identityLinkDatabase
 	passwords                 CurrentPasswordProver
+	unlinkPolicy              auth.LoginPolicy
 	protocol                  Protocol
 	secrets                   *SecretBox
 	publicBaseURL             string
@@ -44,7 +46,7 @@ type IdentityLinkService struct {
 
 // NewIdentityLinkService uses the same password service as login and password changes.
 func NewIdentityLinkService(pool *pgxpool.Pool, passwords CurrentPasswordProver, protocol Protocol, secrets *SecretBox, publicBaseURL string, allowInsecureLoopback bool) *IdentityLinkService {
-	return &IdentityLinkService{database: pool, passwords: passwords, protocol: protocol, secrets: secrets, publicBaseURL: strings.TrimSuffix(publicBaseURL, "/"), allowInsecureLoopback: allowInsecureLoopback, random: rand.Reader, startSlots: make(chan struct{}, 16), callbackSlots: make(chan struct{}, 8)}
+	return &IdentityLinkService{database: pool, passwords: passwords, unlinkPolicy: loginpolicy.NewService(pool, nil), protocol: protocol, secrets: secrets, publicBaseURL: strings.TrimSuffix(publicBaseURL, "/"), allowInsecureLoopback: allowInsecureLoopback, random: rand.Reader, startSlots: make(chan struct{}, 16), callbackSlots: make(chan struct{}, 8)}
 }
 func (s *IdentityLinkService) runtimeAvailable() bool {
 	return s.secrets != nil && s.protocol != nil && s.publicBaseURL != ""
@@ -72,7 +74,11 @@ func (s *IdentityLinkService) List(ctx context.Context, sessionID, expectedUserI
 		}
 		canPure, recent = state.HasExistingIdentity, state.RecentSession
 	}
-	result := IdentityLinkList{CanLink: s.runtimeAvailable() && (canPassword || canPure), RequiresPassword: canPassword, ReauthenticationRequired: canPure && !recent, Providers: make([]IdentityLinkProvider, 0, len(rows))}
+	canUnlink, err := s.canUnlink(ctx, account)
+	if err != nil {
+		return IdentityLinkList{}, err
+	}
+	result := IdentityLinkList{CanUnlink: canUnlink, CanLink: s.runtimeAvailable() && (canPassword || canPure), RequiresPassword: canPassword, ReauthenticationRequired: canPure && !recent, Providers: make([]IdentityLinkProvider, 0, len(rows))}
 	for _, row := range rows {
 		available := row.Available && s.runtimeAvailable()
 		if available {
@@ -89,6 +95,33 @@ func (s *IdentityLinkService) List(ctx context.Context, sessionID, expectedUserI
 	}
 	return result, nil
 }
+
+// canUnlink projects the local fallback only; Unlink rechecks it under transaction locks.
+func (s *IdentityLinkService) canUnlink(ctx context.Context, account sqlc.GetPasswordAccountBySessionRow) (bool, error) {
+	if !account.PasswordHash.Valid || !auth.SupportsLocalPassword(account.PasswordHash.String) {
+		return false, nil
+	}
+	username := strings.TrimSpace(account.Username)
+	if username == "" || username != account.Username {
+		return false, nil
+	}
+	if s.unlinkPolicy == nil {
+		return false, ErrRuntimeUnavailable
+	}
+	enabled, err := s.unlinkPolicy.LocalLoginEnabled(ctx)
+	if err != nil || !enabled {
+		return false, err
+	}
+	login, err := sqlc.New(s.database).GetAuthUserByUsername(ctx, username)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return login.UserID == account.UserID, nil
+}
+
 func (s *IdentityLinkService) reauthenticationState(ctx context.Context, sessionID, userID string) (sqlc.GetOIDCIdentityLinkReauthenticationStateRow, error) {
 	row, err := sqlc.New(s.database).GetOIDCIdentityLinkReauthenticationState(ctx, sqlc.GetOIDCIdentityLinkReauthenticationStateParams{SessionID: sessionID, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {

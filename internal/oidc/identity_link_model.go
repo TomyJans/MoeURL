@@ -21,6 +21,7 @@ type IdentityLinkProvider struct {
 
 // IdentityLinkList contains current credential capability and provider status.
 type IdentityLinkList struct {
+	CanUnlink                bool                   `json:"canUnlink"`
 	CanLink                  bool                   `json:"canLink"`
 	RequiresPassword         bool                   `json:"requiresPassword"`
 	ReauthenticationRequired bool                   `json:"reauthenticationRequired"`
