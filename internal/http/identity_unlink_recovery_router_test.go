@@ -26,7 +26,7 @@ func (p *unlinkRecoveryRouterPort) ExecuteRecovery(_ context.Context, session, o
 }
 func TestIdentityUnlinkRecoveryRoutesDispatchAndRemainNoStore(t *testing.T) {
 	port := &unlinkRecoveryRouterPort{}
-	router := apphttp.NewRouter(apphttp.Dependencies{OIDCUnlinkRecovery: port, SecureCookies: true})
+	router := apphttp.NewRouter(apphttp.Dependencies{OIDCUnlinkRecovery: port, SecureCookies: true, PublicBaseURL: "https://links.example.test"})
 	for _, tc := range []struct{ path, body, want string }{{"/api/v1/account/oidc/unlink/recovery/prepare", `{}`, "operationId"}, {"/api/v1/account/oidc/unlink/recovery/execute", `{"operationId":"00000000-0000-4000-8000-000000000002"}`, "recovered"}} {
 		r := httptest.NewRequest(http.MethodPost, "https://links.example.test"+tc.path, strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
@@ -54,7 +54,7 @@ func TestIdentityUnlinkRecoveryRoutesAreAbsentWithoutService(t *testing.T) {
 
 func TestIdentityUnlinkRecoveryRoutesRejectCrossOriginWithoutServiceCall(t *testing.T) {
 	port := &unlinkRecoveryRouterPort{}
-	router := apphttp.NewRouter(apphttp.Dependencies{OIDCUnlinkRecovery: port, SecureCookies: true})
+	router := apphttp.NewRouter(apphttp.Dependencies{OIDCUnlinkRecovery: port, SecureCookies: true, PublicBaseURL: "https://links.example.test"})
 	for _, tc := range []struct{ path, body string }{
 		{"/api/v1/account/oidc/unlink/recovery/prepare", "{}"},
 		{"/api/v1/account/oidc/unlink/recovery/execute", "{\"operationId\":\"00000000-0000-4000-8000-000000000002\"}"},
@@ -73,4 +73,44 @@ func TestIdentityUnlinkRecoveryRoutesRejectCrossOriginWithoutServiceCall(t *test
 		require.Empty(t, w.Result().Cookies())
 	}
 	require.Empty(t, port.calls)
+}
+
+func TestIdentityUnlinkRecoveryRoutesBindToConfiguredOrigin(t *testing.T) {
+	port := &unlinkRecoveryRouterPort{}
+	router := apphttp.NewRouter(apphttp.Dependencies{OIDCUnlinkRecovery: port, PublicBaseURL: "https://links.example.test"})
+	path := "/api/v1/account/oidc/unlink/recovery/prepare"
+	for _, tc := range []struct {
+		name, requestURL, origin, fetch string
+		allowed                         bool
+	}{
+		{"missing origin", "https://links.example.test", "", "same-origin", false},
+		{"proxy host mismatch", "http://internal-proxy:8080", "https://links.example.test", "same-origin", true},
+		{"configured origin mismatch", "https://links.example.test", "https://internal-proxy", "same-origin", false},
+		{"metadata mismatch", "https://links.example.test", "https://links.example.test", "same-site", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, tc.requestURL+path, strings.NewReader(`{}`))
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-MoeURL-Expected-User-ID", "00000000-0000-4000-8000-000000000001")
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if tc.fetch != "" {
+				r.Header.Set("Sec-Fetch-Site", tc.fetch)
+			}
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "owner-session"})
+			w := httptest.NewRecorder()
+			beforeCalls := len(port.calls)
+			router.ServeHTTP(w, r)
+			if tc.allowed {
+				require.Contains(t, w.Body.String(), "operationId")
+				require.Len(t, port.calls, beforeCalls+1)
+			} else {
+				require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+				require.Contains(t, w.Body.String(), `"code":100001`)
+				require.Empty(t, w.Result().Cookies())
+				require.Len(t, port.calls, beforeCalls)
+			}
+		})
+	}
 }

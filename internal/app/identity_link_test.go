@@ -46,6 +46,8 @@ func TestNewIdentityLinkUsesExistingAccountWithLocalLoginDisabled(t *testing.T) 
 		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session.ID})
 		r.Header.Set("X-MoeURL-Expected-User-ID", actor)
 		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", cfg.PublicBaseURL)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		w := httptest.NewRecorder()
 		application.server.Handler.ServeHTTP(w, r)
 		return w

@@ -1,14 +1,15 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
-// SameOrigin rejects cookie-authenticated writes carrying cross-origin or cross-site metadata.
-// Requests without browser origin metadata remain available to non-browser JSON clients.
-func SameOrigin(secureCookies bool) func(http.Handler) http.Handler {
+// SameOrigin rejects cookie-authenticated writes unless their Origin matches the configured public origin.
+func SameOrigin(canonicalOrigin string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
@@ -27,26 +28,60 @@ func SameOrigin(secureCookies bool) func(http.Handler) http.Handler {
 				return
 			}
 			originValues := r.Header.Values("Origin")
-			if len(originValues) > 1 {
+			if len(originValues) != 1 {
 				reject()
 				return
 			}
-			if len(originValues) == 0 && site != "same-origin" {
+			if !originMatchesCanonical(originValues[0], canonicalOrigin) {
 				reject()
 				return
-			}
-			if len(originValues) == 1 {
-				origin, err := url.Parse(originValues[0])
-				expectedScheme := "http"
-				if secureCookies {
-					expectedScheme = "https"
-				}
-				if err != nil || origin.User != nil || origin.Host == "" || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" || !strings.EqualFold(origin.Scheme, expectedScheme) || !strings.EqualFold(origin.Host, r.Host) {
-					reject()
-					return
-				}
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func originMatchesCanonical(rawOrigin, canonicalOrigin string) bool {
+	origin, err := parseOrigin(rawOrigin)
+	if err != nil {
+		return false
+	}
+	canonical, err := parseOrigin(canonicalOrigin)
+	if err != nil {
+		return false
+	}
+	return origin.scheme == canonical.scheme && origin.host == canonical.host && origin.port == canonical.port
+}
+
+type normalizedOrigin struct{ scheme, host, port string }
+
+func parseOrigin(raw string) (normalizedOrigin, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil || parsed.Host == "" || parsed.Path != "" || parsed.RawPath != "" || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" || parsed.Opaque != "" {
+		return normalizedOrigin{}, errors.New("invalid origin")
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return normalizedOrigin{}, errors.New("unsupported origin scheme")
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" || strings.Contains(host, "%") {
+		return normalizedOrigin{}, errors.New("invalid origin host")
+	}
+	port := parsed.Port()
+	portNumber, portErr := strconv.Atoi(port)
+	if strings.HasSuffix(parsed.Host, ":") || (port != "" && (portErr != nil || strings.HasPrefix(port, "0") || portNumber < 1 || portNumber > 65535)) {
+		return normalizedOrigin{}, errors.New("invalid origin port")
+	}
+	if strings.Contains(parsed.Hostname(), "%") {
+		return normalizedOrigin{}, errors.New("IPv6 zone identifiers are not valid origins")
+	}
+	if port == "" {
+		if scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return normalizedOrigin{scheme: scheme, host: host, port: port}, nil
 }

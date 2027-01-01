@@ -321,6 +321,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		}
 	}
 	deps.StaticDir = cfg.StaticDir
+	deps.PublicBaseURL = cfg.PublicBaseURL
 
 	return &App{
 		config: cfg,
