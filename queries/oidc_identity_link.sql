@@ -84,3 +84,31 @@ where session.id = sqlc.arg(session_id)
 -- name: CreateOIDCIdentityLinkAudit :exec
 insert into audit_log (actor_id, resource_type, resource_id, action, changed_fields)
 values (sqlc.arg(user_id)::text::uuid, 'user', sqlc.arg(user_id)::text, 'credential_change', array['external_identity']);
+
+-- name: LockOIDCIdentityProviderForUnlink :one
+select id from oidc_provider
+where key = sqlc.arg(provider_key)
+for update;
+
+-- name: GetOIDCIdentityUnlinkAccountForUpdate :one
+select app_user.username, app_user.password_hash
+from app_user
+join user_group on user_group.id = app_user.group_id
+where app_user.id = sqlc.arg(user_id)::text::uuid
+    and app_user.status = 'active' and app_user.deleted_at is null
+    and app_user.builtin = false and user_group.key <> 'guest'
+for update of app_user;
+
+-- name: GetOIDCIdentityForUnlink :one
+select subject from external_identity
+where provider_id = sqlc.arg(provider_id) and user_id = sqlc.arg(user_id);
+
+-- name: DeleteOIDCIdentityForUnlink :execrows
+delete from external_identity
+where provider_id = sqlc.arg(provider_id) and subject = sqlc.arg(subject) and user_id = sqlc.arg(user_id);
+
+-- name: LockPasswordUserSessionsForUnlink :many
+select id from session
+where user_id = sqlc.arg(user_id)::text::uuid
+order by id
+for update;

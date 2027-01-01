@@ -143,6 +143,42 @@ func (q *Queries) DeleteExpiredOIDCIdentityLinkAttempts(ctx context.Context) (in
 	return result.RowsAffected(), nil
 }
 
+const deleteOIDCIdentityForUnlink = `-- name: DeleteOIDCIdentityForUnlink :execrows
+delete from external_identity
+where provider_id = $1 and subject = $2 and user_id = $3
+`
+
+type DeleteOIDCIdentityForUnlinkParams struct {
+	ProviderID pgtype.UUID `json:"provider_id"`
+	Subject    string      `json:"subject"`
+	UserID     pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteOIDCIdentityForUnlink(ctx context.Context, arg DeleteOIDCIdentityForUnlinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOIDCIdentityForUnlink, arg.ProviderID, arg.Subject, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getOIDCIdentityForUnlink = `-- name: GetOIDCIdentityForUnlink :one
+select subject from external_identity
+where provider_id = $1 and user_id = $2
+`
+
+type GetOIDCIdentityForUnlinkParams struct {
+	ProviderID pgtype.UUID `json:"provider_id"`
+	UserID     pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetOIDCIdentityForUnlink(ctx context.Context, arg GetOIDCIdentityForUnlinkParams) (string, error) {
+	row := q.db.QueryRow(ctx, getOIDCIdentityForUnlink, arg.ProviderID, arg.UserID)
+	var subject string
+	err := row.Scan(&subject)
+	return subject, err
+}
+
 const getOIDCIdentityLinkForUserProvider = `-- name: GetOIDCIdentityLinkForUserProvider :one
 select provider_id, subject, user_id, created_at, last_login_at from external_identity
 where provider_id = $1 and user_id = $2
@@ -219,6 +255,28 @@ func (q *Queries) GetOIDCIdentityLinkReauthenticationState(ctx context.Context, 
 	return i, err
 }
 
+const getOIDCIdentityUnlinkAccountForUpdate = `-- name: GetOIDCIdentityUnlinkAccountForUpdate :one
+select app_user.username, app_user.password_hash
+from app_user
+join user_group on user_group.id = app_user.group_id
+where app_user.id = $1::text::uuid
+    and app_user.status = 'active' and app_user.deleted_at is null
+    and app_user.builtin = false and user_group.key <> 'guest'
+for update of app_user
+`
+
+type GetOIDCIdentityUnlinkAccountForUpdateRow struct {
+	Username     string      `json:"username"`
+	PasswordHash pgtype.Text `json:"password_hash"`
+}
+
+func (q *Queries) GetOIDCIdentityUnlinkAccountForUpdate(ctx context.Context, userID string) (GetOIDCIdentityUnlinkAccountForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getOIDCIdentityUnlinkAccountForUpdate, userID)
+	var i GetOIDCIdentityUnlinkAccountForUpdateRow
+	err := row.Scan(&i.Username, &i.PasswordHash)
+	return i, err
+}
+
 const listOIDCIdentityLinkProviders = `-- name: ListOIDCIdentityLinkProviders :many
 select oidc_provider.key,
     oidc_provider.display_name,
@@ -263,6 +321,46 @@ func (q *Queries) ListOIDCIdentityLinkProviders(ctx context.Context, userID pgty
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockOIDCIdentityProviderForUnlink = `-- name: LockOIDCIdentityProviderForUnlink :one
+select id from oidc_provider
+where key = $1
+for update
+`
+
+func (q *Queries) LockOIDCIdentityProviderForUnlink(ctx context.Context, providerKey string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockOIDCIdentityProviderForUnlink, providerKey)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockPasswordUserSessionsForUnlink = `-- name: LockPasswordUserSessionsForUnlink :many
+select id from session
+where user_id = $1::text::uuid
+order by id
+for update
+`
+
+func (q *Queries) LockPasswordUserSessionsForUnlink(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockPasswordUserSessionsForUnlink, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

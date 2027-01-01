@@ -19,7 +19,7 @@
 
 ## 当前实施（2026-12-30，v0.99.0）
 
-[单份 CSV 列映射预设](scope-v0.99.0.md)正式合同已独立审查通过，并以 `3b82ba73` 本地提交，GPG 超时后按授权仅本次不签名，全局签名配置保持。Task 2 原始后端实现已通过本地门禁及独立复审，并推送 PR #519。远端复审确认单次 GET 无法阻止尚未进入服务端的旧 POST，本轮改为显式 recover POST 在完整授权事务中保留配置、推进 CAS 版本并写固定审计，普通 GET 和日常 no-op 保持。恢复屏障已通过本地后端门禁与源码独立复审，准确新 head 的目标 CI 与远端复审继续单独取证。每账号只存一份无名称八字段位置预设。Task 3–5 的客户端、共享协调器、交互、浏览器和整版交付尚未完成，原手动映射和创建协议保持。基线 master CI 的既有 OIDC E2E 故障由独立维护处理，按用户后续授权不再作为本版后端切片的串行前置条件。未取得本版目标 CI、合并或发布部署证据。
+CSV 映射预设的 Task 2 后端、Task 3 客户端共享协调器和 Task 4 映射界面均已实现。Task 2–4 独立复审无 P1/P2 finding。Node 26.3.0 下 10 个定向 Vitest 文件 331/331 通过，类型检查和变更文件 lint 通过。普通 GET 不释放 unknown 写入阻塞，恢复必须调用 POST /api/v1/user/csv-mapping-preference/recover。真实浏览器、完整 coverage、生产构建和全仓门禁仍待准确 PR CI。未发布部署。
 
 [规格](../specs/2026-12-30-v0.99.0-csv-mapping-preference-design.md)、[计划](../implementation/v0.99.0-plan.md)、[任务](../implementation/v0.99.0-tasks.md)和[验收](../implementation/v0.99.0-acceptance.md)分别记录合同、执行和证据。
 
