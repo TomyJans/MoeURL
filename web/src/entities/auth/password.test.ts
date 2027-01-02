@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiClientError, ApiResponseDecodeError } from '@/shared/api/client'
-import { changePassword, getPasswordStatus } from './password'
 import { clearOIDCIdentityUnknown, getCredentialOperationClaim, hasOIDCIdentityUnknown, hasOIDCIdentityUnknownForEpoch, startOIDCIdentityLink, unlinkOIDCIdentity, claimCredentialOperation, markCredentialOperationUnknown } from '@/entities/oidc/identity-link'
-const owner = { userId: '00000000-0000-4000-8000-000000000096', epoch: 1 }
+import { changePassword, getPasswordStatus } from './password'
+
+let owner = { userId: '', epoch: 1 }
+let ownerSequence = 396
+beforeEach(() => { owner = { userId: `00000000-0000-4000-8000-${String(ownerSequence++).padStart(12, '0')}`, epoch: 1 } })
 
 /** Supplies an untrusted response through the real authenticated HTTP client. */
 function respond(data: unknown, code = 0, status = 200) {
@@ -11,7 +14,7 @@ function respond(data: unknown, code = 0, status = 200) {
   return fetcher
 }
 
-afterEach(() => { clearOIDCIdentityUnknown(owner.userId); vi.unstubAllGlobals() })
+afterEach(() => { const claim = getCredentialOperationClaim(owner.userId); if (claim?.unknown) clearOIDCIdentityUnknown(owner.userId, claim); vi.unstubAllGlobals() })
 
 describe('password API', () => {
   it('rejects a missing owner before sending credentials', async () => {

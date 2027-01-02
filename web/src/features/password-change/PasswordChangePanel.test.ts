@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue'
+import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { changePassword, getPasswordStatus } from '@/entities/auth/password'
-import { setOIDCIdentityInFlight, clearOIDCIdentityUnknown } from '@/entities/oidc/identity-link'
+import { setOIDCIdentityInFlight } from '@/entities/oidc/identity-link'
 import { ApiClientError } from '@/shared/api/client'
 import { componentStubs } from '@/test/component-stubs'
 import PasswordChangePanel from './PasswordChangePanel.vue'
@@ -61,7 +62,6 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getPasswordStatus).mockResolvedValue({ canChangePassword: true })
   vi.mocked(changePassword).mockResolvedValue({ changed: true })
-  clearOIDCIdentityUnknown('00000000-0000-4000-8000-000000000096')
 })
 afterEach(() => {
   cleanup()
@@ -100,6 +100,53 @@ describe('PasswordChangePanel', () => {
     await submit()
     expect(changePassword).not.toHaveBeenCalled()
     expect((screen.getByText('passwordChange.submit').closest('button') as HTMLButtonElement).disabled).toBe(true)
+  })
+  it('rebuilds the password panel when ProfilePage identity changes in place', async () => {
+    const alice = { id: 'alice', username: 'alice', group: 'user', nickname: 'Alice', permissions: [] }
+    const bob = { id: 'bob', username: 'bob', group: 'user', nickname: 'Bob', permissions: [] }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    client.setQueryData(['auth', 'me'], { user: alice })
+    mountPanel(client, true)
+    await screen.findByTestId('password-change-form')
+    const lateAlice = deferred<{ changed: true }>()
+    const invocationSnapshots: Array<{ input: { currentPassword: string; newPassword: string }; context: unknown }> = []
+    vi.mocked(changePassword).mockImplementation((input, context) => {
+      invocationSnapshots.push({ input: { ...input }, context })
+      return invocationSnapshots.length === 1 ? lateAlice.promise : Promise.resolve({ changed: true })
+    })
+    await fill('alice-old', 'alice-new-password')
+    await submit()
+    expect(invocationSnapshots[0]).toEqual({
+      input: { currentPassword: 'alice-old', newPassword: 'alice-new-password' },
+      context: expect.objectContaining({ userId: 'alice', epoch: expect.any(Number) }),
+    })
+
+    client.setQueryData(['auth', 'me'], { user: bob })
+    await waitFor(() => expect((screen.getByLabelText('passwordChange.currentPassword') as HTMLInputElement).value).toBe(''))
+    await screen.findByTestId('password-change-form')
+    expect((screen.getByText('passwordChange.submit').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    await fill('bob-old', 'bob-new-password')
+    await submit()
+    expect(invocationSnapshots[1]).toEqual({
+      input: { currentPassword: 'bob-old', newPassword: 'bob-new-password' },
+      context: expect.objectContaining({ userId: 'bob', epoch: expect.any(Number) }),
+    })
+    await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/login?redirect=/profile'))
+    expect(changePassword).toHaveBeenCalledTimes(2)
+    const replaceCallsAfterBob = state.replace.mock.calls.length
+    const successCallsAfterBob = vi.mocked(toast.success).mock.calls.length
+    expect(replaceCallsAfterBob).toBe(1)
+    expect(successCallsAfterBob).toBe(1)
+    expect((screen.getByLabelText('passwordChange.currentPassword') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('passwordChange.newPassword') as HTMLInputElement).value).toBe('')
+    client.setQueryData(['links', bob.id], { private: 'fresh bob data' })
+    lateAlice.resolve({ changed: true })
+    await lateAlice.promise
+    await nextTick()
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({ user: { group: 'guest' } })
+    expect(client.getQueryData(['links', bob.id])).toEqual({ private: 'fresh bob data' })
+    expect(state.replace).toHaveBeenCalledTimes(replaceCallsAfterBob)
+    expect(toast.success).toHaveBeenCalledTimes(successCallsAfterBob)
   })
   it('blocks password change while the same account has an unresolved unlink result', async () => {
     setOIDCIdentityInFlight('00000000-0000-4000-8000-000000000096', true)

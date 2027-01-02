@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/TomyJan/MoeURL/internal/setuptoken"
@@ -106,6 +107,38 @@ func (c *Config) validateOIDCConfiguration() error {
 	}
 	if baseURL.Path != "" && baseURL.Path != "/" {
 		return errors.New("MOEURL_PUBLIC_BASE_URL must use the root path")
+	}
+	baseURL.Scheme = strings.ToLower(baseURL.Scheme)
+	hostname := baseURL.Hostname()
+	if strings.Contains(hostname, "%") {
+		return errors.New("MOEURL_PUBLIC_BASE_URL must not contain an IPv6 zone identifier")
+	}
+	port := baseURL.Port()
+	if strings.HasSuffix(baseURL.Host, ":") {
+		return errors.New("MOEURL_PUBLIC_BASE_URL must not contain an empty port")
+	}
+	if port != "" {
+		portNumber, parseErr := strconv.Atoi(port)
+		if parseErr != nil || portNumber < 1 || portNumber > 65535 {
+			return errors.New("MOEURL_PUBLIC_BASE_URL must contain a valid port")
+		}
+		port = strconv.Itoa(portNumber)
+		if baseURL.Scheme == "https" && port == "443" || baseURL.Scheme == "http" && port == "80" {
+			port = ""
+		}
+	}
+	if ip := net.ParseIP(hostname); ip != nil && strings.Contains(hostname, ":") {
+		hostname = ip.String()
+	}
+	if port != "" {
+		baseURL.Host = net.JoinHostPort(hostname, port)
+		if !strings.Contains(hostname, ":") {
+			baseURL.Host = hostname + ":" + port
+		}
+	} else if strings.Contains(hostname, ":") {
+		baseURL.Host = "[" + hostname + "]"
+	} else {
+		baseURL.Host = hostname
 	}
 	if baseURL.Scheme != "https" {
 		if c.Env != "development" || baseURL.Scheme != "http" || !isLoopbackHost(baseURL.Hostname()) {

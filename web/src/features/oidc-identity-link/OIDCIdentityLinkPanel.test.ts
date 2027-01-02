@@ -6,7 +6,7 @@ import { createI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { componentStubs } from '@/test/component-stubs'
 import { ApiClientError, ApiResponseDecodeError } from '@/shared/api/client'
-import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, hasOIDCIdentityUnknown, getCredentialOperationClaim, getOIDCIdentityRecoveryOperation, clearOIDCIdentityUnknown, claimCredentialOperation, markCredentialOperationUnknown, type OIDCIdentityDirectory } from '@/entities/oidc/identity-link'
+import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, hasOIDCIdentityUnknown, getCredentialOperationClaim, getOIDCIdentityRecoveryOperation, clearOIDCIdentityUnknown, claimCredentialOperation, markCredentialOperationUnknown, releaseCredentialOperation, type OIDCIdentityDirectory } from '@/entities/oidc/identity-link'
 import OIDCIdentityLinkPanel from './OIDCIdentityLinkPanel.vue'
 
 const state = vi.hoisted(() => ({ replace: vi.fn(), query: {} as Record<string, unknown> }))
@@ -37,13 +37,18 @@ vi.mock('@/entities/oidc/identity-link', async original => {
     }),
     executeOIDCIdentityUnlinkRecovery: vi.fn(async (...args: unknown[]) => {
       try { return await requests.execute(...args) }
-      catch (error) { if (uncertain(error)) api.setOIDCIdentityRecoveryExecuteUnknown(args[0] as string, true, args[2] as never); throw error }
+      catch (error) { if (uncertain(error)) api.setOIDCIdentityRecoveryExecuteUnknown(args[0] as string, true, args[2] as never); else if (error instanceof client.ApiClientError && error.code === 340106) { api.setOIDCIdentityRecoveryExecuteUnknown(args[0] as string, false, args[2] as never); api.setOIDCIdentityRecoveryStatus(args[0] as string, args[2] as never, true, true) }; throw error }
     }),
   }
 })
 
-const alice = '00000000-0000-4000-8000-000000000096'
-const bob = '00000000-0000-4000-8000-000000000097'
+let alice = ''
+let bob = ''
+let ownerSequence = 500
+beforeEach(() => {
+  alice = `00000000-0000-4000-8000-${String(ownerSequence++).padStart(12, '0')}`
+  bob = `00000000-0000-4000-8000-${String(ownerSequence++).padStart(12, '0')}`
+})
 const directory: OIDCIdentityDirectory = { canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [{ key: 'company', displayName: 'Company', linked: false, available: true }] }
 const clients: QueryClient[] = []
 function deferred<T>() {
@@ -66,6 +71,14 @@ async function open() { await fireEvent.click(await screen.findByText('oidcIdent
 async function fill(value = ' old 密码 ') { await fireEvent.update(screen.getByLabelText('oidcIdentityLink.currentPassword'), value) }
 async function submit() { await fireEvent.submit(screen.getByTestId('oidc-identity-link-form')) }
 
+afterEach(() => {
+  for (const userId of [alice, bob]) {
+    const claim = getCredentialOperationClaim(userId)
+    if (claim && !claim.unknown) releaseCredentialOperation(claim)
+  }
+  cleanup()
+})
+
 beforeEach(() => {
   vi.clearAllMocks(); requests.start.mockReset(); requests.unlink.mockReset(); requests.prepare.mockReset(); requests.execute.mockReset()
   state.query = {}
@@ -74,7 +87,6 @@ beforeEach(() => {
   requests.unlink.mockResolvedValue({ unlinked: true })
   requests.prepare.mockResolvedValue({ operationId: 'd9428888-122b-4d2b-9000-1a2b3c4d5e6f', expiresAt: '2026-12-30T00:05:00Z' })
   requests.execute.mockResolvedValue({ recovered: true })
-  clearOIDCIdentityUnknown(alice); clearOIDCIdentityUnknown(bob)
 })
 it('shows self unlink only for a linked row and removes it once after explicit password confirmation', async () => {
   vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
@@ -208,6 +220,23 @@ it('keeps unknown across unmount, prepares and executes only explicit selected r
   expect(hasOIDCIdentityUnknown(alice)).toBe(false)
   again.unmount()
 })
+it.each(['password', 'link'] as const)('keeps %s unknown blocked without exposing OIDC unlink recovery', async kind => {
+  const claim = claimCredentialOperation({ userId: alice, epoch: 41 }, kind)!
+  markCredentialOperationUnknown(claim)
+  const view = mount()
+  await screen.findByText('oidcIdentityLink.nonUnlinkResultUnknown')
+  await screen.findByText('oidcIdentityLink.nonUnlinkUnknownHelp')
+  expect(screen.queryByText('oidcIdentityLink.prepareRecovery')).toBeNull()
+  expect(screen.queryByText('oidcIdentityLink.executeRecovery')).toBeNull()
+  expect(screen.queryByText('oidcIdentityLink.restartRecovery')).toBeNull()
+  expect(prepareOIDCIdentityUnlinkRecovery).not.toHaveBeenCalled()
+  expect(executeOIDCIdentityUnlinkRecovery).not.toHaveBeenCalled()
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  expect(claimCredentialOperation({ userId: alice, epoch: 42 }, 'password')).toBeUndefined()
+  expect(claimCredentialOperation({ userId: alice, epoch: 42 }, 'unlink')).toBeUndefined()
+  expect(claimCredentialOperation({ userId: alice, epoch: 42 }, 'link')).toBeUndefined()
+  view.unmount()
+})
 it('ignores a late recovery prepare for a different current account', async () => {
   vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
   requests.unlink.mockRejectedValue(new Error('unlink response lost'))
@@ -301,7 +330,7 @@ it('retains a rejected prepared ID until explicit discard and preserves the orig
   await fireEvent.click(screen.getByText('oidcIdentityLink.prepareRecovery'))
   await waitFor(() => expect(prepareOIDCIdentityUnlinkRecovery).toHaveBeenCalledTimes(2))
 })
-it('never replaces an ID after unknown execute even when a later retry returns conflict and after remount', async () => {
+it('allows explicit restart after an unknown execute retry confirms an expired or missing operation', async () => {
   vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, providers: [{ ...directory.providers[0]!, linked: true }] })
   requests.unlink.mockRejectedValue(new Error('timeout'))
   const view = mount(); await fireEvent.click(await screen.findByText('oidcIdentityLink.unlink')); await fill('pw')
@@ -314,12 +343,19 @@ it('never replaces an ID after unknown execute even when a later retry returns c
   requests.execute.mockRejectedValueOnce(new ApiClientError(340106, 'conflict'))
   await fireEvent.click(screen.getByText('oidcIdentityLink.executeRecovery'))
   await screen.findByText('oidcIdentityLink.recoveryFailed')
-  expect(screen.queryByText('oidcIdentityLink.restartRecovery')).toBeNull()
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  expect(await screen.findByText('oidcIdentityLink.restartRecovery')).toBeTruthy()
+  await fireEvent.click(screen.getByText('oidcIdentityLink.restartRecovery'))
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  expect(getOIDCIdentityRecoveryOperation(alice)).toBeUndefined()
+  requests.prepare.mockResolvedValueOnce({ operationId: 'd9428888-122b-4d2b-9000-1a2b3c4d5e60', expiresAt: '2026-12-30T00:05:00Z' })
   view.unmount(); mount()
-  await screen.findByText('oidcIdentityLink.executeRecovery')
-  expect(screen.queryByText('oidcIdentityLink.restartRecovery')).toBeNull()
-  expect(getOIDCIdentityRecoveryOperation(alice)).toBe('d9428888-122b-4d2b-9000-1a2b3c4d5e6f')
-  expect(prepareOIDCIdentityUnlinkRecovery).toHaveBeenCalledTimes(1)
+  await screen.findByText('oidcIdentityLink.prepareRecovery')
+  await fireEvent.click(screen.getByText('oidcIdentityLink.prepareRecovery'))
+  await screen.findByText('oidcIdentityLink.recoveryPrepared')
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
+  expect(getOIDCIdentityRecoveryOperation(alice)).toBe('d9428888-122b-4d2b-9000-1a2b3c4d5e60')
+  expect(prepareOIDCIdentityUnlinkRecovery).toHaveBeenCalledTimes(2)
 })
 it('does not let an old unlink 401 revoke a same-user new login epoch', async () => {
   const request = deferred<{ unlinked: true }>()
@@ -341,17 +377,16 @@ it('does not let an old unlink 401 revoke a same-user new login epoch', async ()
   expect(state.replace).not.toHaveBeenCalled()
   expect(hasOIDCIdentityUnknown(alice)).toBe(false)
 })
-it('keeps an uncertain link-start gate and requires explicit recovery instead of retrying start', async () => {
+it('keeps an uncertain link-start gate without using unlink recovery or retrying start', async () => {
   requests.start.mockRejectedValue(new Error('connection reset'))
   mount(); await open(); await fill(); await submit()
-  await screen.findByText('oidcIdentityLink.resultUnknown')
+  await screen.findByText('oidcIdentityLink.nonUnlinkResultUnknown')
   expect(hasOIDCIdentityUnknown(alice)).toBe(true)
-  await fireEvent.click(screen.getByText('oidcIdentityLink.prepareRecovery'))
-  await screen.findByText('oidcIdentityLink.recoveryPrepared')
-  await fireEvent.click(screen.getByText('oidcIdentityLink.executeRecovery'))
-  await waitFor(() => expect(executeOIDCIdentityUnlinkRecovery).toHaveBeenCalledTimes(1))
+  expect(screen.queryByText('oidcIdentityLink.prepareRecovery')).toBeNull()
+  expect(prepareOIDCIdentityUnlinkRecovery).not.toHaveBeenCalled()
+  expect(executeOIDCIdentityUnlinkRecovery).not.toHaveBeenCalled()
   expect(startOIDCIdentityLink).toHaveBeenCalledTimes(1)
-  await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/login?redirect=/profile'))
+  expect(state.replace).not.toHaveBeenCalled()
 })
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()) })
 
@@ -431,6 +466,7 @@ it('preserves the password, avoids caches and clears password after success', as
   expect(JSON.stringify(client.getQueryCache().getAll().map(q => q.state.data))).not.toContain(' old 密码 ')
   request.resolve({ authorizationUrl: 'https://id.example/authorize?state=once', expiresAt: '2026-12-30T00:05:00Z' })
   await waitFor(() => expect(navigateOIDCIdentityLink).toHaveBeenCalledExactlyOnceWith('https://id.example/authorize?state=once'))
+  expect(getCredentialOperationClaim(alice)).toMatchObject({ userId: alice, kind: 'link', unknown: false })
   expect(input.currentPassword).toBe('')
   expect(JSON.stringify(client.getQueryCache().getAll().map(q => q.state.data))).not.toContain('state=once')
   expect(screen.queryByTestId('oidc-identity-link-form')).toBeNull()
@@ -445,6 +481,104 @@ it('reports a browser navigation failure after clearing confirmation secrets', a
   expect(vi.mocked(startOIDCIdentityLink).mock.calls[0]![2].currentPassword).toBe('')
   expect(screen.queryByTestId('oidc-identity-link-form')).toBeNull()
   await waitFor(() => expect(getOIDCIdentities).toHaveBeenCalledTimes(2))
+  expect(getCredentialOperationClaim(alice)).toBeUndefined()
+})
+it('preserves a replacement credential claim when navigation fails after the original token is replaced', async () => {
+  let replacement: ReturnType<typeof claimCredentialOperation>
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => {
+    const claim = getCredentialOperationClaim(alice)!
+    releaseCredentialOperation(claim)
+    replacement = claimCredentialOperation({ userId: alice, epoch: claim.epoch + 1 }, 'password')
+    throw new DOMException('private detail', 'SecurityError')
+  })
+  mount(); await open(); await fill(); await submit()
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('oidcIdentityLink.failed'))
+  expect(getCredentialOperationClaim(alice)).toBe(replacement)
+  expect(replacement).toMatchObject({ kind: 'password', unknown: false })
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(getCredentialOperationClaim(alice)).toBe(replacement)
+})
+it('releases only the current non-unknown navigation claim when restored from bfcache', async () => {
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => {})
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, requiresPassword: false })
+  mount(); await open(); await submit()
+  await waitFor(() => expect(navigateOIDCIdentityLink).toHaveBeenCalledTimes(1))
+  const claim = getCredentialOperationClaim(alice)!
+  const readsBeforePageShow = vi.mocked(getOIDCIdentities).mock.calls.length
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: false }))
+  expect(getCredentialOperationClaim(alice)).toBe(claim)
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(getCredentialOperationClaim(alice)).toBeUndefined()
+  await waitFor(() => expect(getOIDCIdentities).toHaveBeenCalledTimes(readsBeforePageShow + 1))
+  expect(getOIDCIdentities).toHaveBeenLastCalledWith(alice)
+})
+it('does not release a navigation claim after owner changes or a newer claim replaces it', async () => {
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => {})
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, requiresPassword: false })
+  const view = mount(); await open(); await submit()
+  await waitFor(() => expect(navigateOIDCIdentityLink).toHaveBeenCalledTimes(1))
+  const old = getCredentialOperationClaim(alice)!
+  const token = old.token
+  releaseCredentialOperation(old)
+  expect(getCredentialOperationClaim(alice)).toBeUndefined()
+  const current = claimCredentialOperation({ userId: alice, epoch: old.epoch + 1 }, 'password')!
+  expect(current.token).toBeGreaterThan(token)
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(getCredentialOperationClaim(alice)).toBe(current)
+  expect(current).not.toBe(old)
+  view.unmount()
+})
+it('releases the stale captured navigation claim after a same-user epoch change without refetching', async () => {
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => {})
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, requiresPassword: false })
+  const view = mount(); await open(); await submit()
+  await waitFor(() => expect(navigateOIDCIdentityLink).toHaveBeenCalledTimes(1))
+  const oldClaim = getCredentialOperationClaim(alice)!
+  const beforeReads = vi.mocked(getOIDCIdentities).mock.calls.length
+
+  identity(view.client, '')
+  identity(view.client, alice)
+  await nextTick()
+  await waitFor(() => expect(vi.mocked(getOIDCIdentities).mock.calls.length).toBeGreaterThan(beforeReads))
+  const currentKey = view.client.getQueryCache().getAll().find(entry => entry.queryKey[0] === 'account' && entry.queryKey[1] === 'oidc-identities')?.queryKey
+  expect(currentKey?.[3]).toBeGreaterThan(oldClaim.epoch)
+  const readsAfterEpochChange = vi.mocked(getOIDCIdentities).mock.calls.length
+
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(getCredentialOperationClaim(alice)).toBeUndefined()
+  expect(vi.mocked(getOIDCIdentities)).toHaveBeenCalledTimes(readsAfterEpochChange)
+  view.unmount()
+})
+it('releases only the stale captured navigation token after switching to another user', async () => {
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => {})
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, requiresPassword: false })
+  const view = mount(); await open(); await submit()
+  await waitFor(() => expect(navigateOIDCIdentityLink).toHaveBeenCalledTimes(1))
+  const oldClaim = getCredentialOperationClaim(alice)!
+
+  identity(view.client, '')
+  identity(view.client, bob)
+  await nextTick()
+  const newOwnerClaim = claimCredentialOperation({ userId: bob, epoch: oldClaim.epoch + 1 }, 'password')!
+  const readsAfterSwitch = vi.mocked(getOIDCIdentities).mock.calls.length
+
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(getCredentialOperationClaim(alice)).toBeUndefined()
+  expect(getCredentialOperationClaim(bob)).toBe(newOwnerClaim)
+  expect(vi.mocked(getOIDCIdentities)).toHaveBeenCalledTimes(readsAfterSwitch)
+  view.unmount()
+})
+it('keeps a navigation claim unknown when restored from bfcache', async () => {
+  vi.mocked(navigateOIDCIdentityLink).mockImplementation(() => {})
+  vi.mocked(getOIDCIdentities).mockResolvedValue({ ...directory, requiresPassword: false })
+  mount(); await open(); await submit()
+  await waitFor(() => expect(navigateOIDCIdentityLink).toHaveBeenCalledTimes(1))
+  const claim = getCredentialOperationClaim(alice)!
+  expect(claim).toBeTruthy()
+  markCredentialOperationUnknown(claim)
+  await fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(getCredentialOperationClaim(alice)).toBe(claim)
+  expect(hasOIDCIdentityUnknown(alice)).toBe(true)
 })
 it.each([
   [100001, 'invalid'], [110101, 'wrongPassword'], [110103, 'rateLimited'], [110105, 'passwordRequired'],
@@ -727,7 +861,7 @@ it('rejects a queued recovery action after its unknown state was resolved', asyn
   mount(); await fireEvent.click(await screen.findByText('oidcIdentityLink.unlink')); await fill('pw')
   await fireEvent.submit(screen.getByTestId('oidc-identity-unlink-form'))
   const button = await screen.findByText('oidcIdentityLink.prepareRecovery')
-  clearOIDCIdentityUnknown(alice)
+  expect(clearOIDCIdentityUnknown(alice, getCredentialOperationClaim(alice)!)).toBe(true)
   await fireEvent.click(button)
   expect(prepareOIDCIdentityUnlinkRecovery).not.toHaveBeenCalled()
   expect(executeOIDCIdentityUnlinkRecovery).not.toHaveBeenCalled()
@@ -742,7 +876,7 @@ it('rejects a queued restart after the original unknown operation was resolved',
   requests.execute.mockRejectedValueOnce(new ApiClientError(340106, 'conflict'))
   await fireEvent.click(screen.getByText('oidcIdentityLink.executeRecovery'))
   const button = await screen.findByText('oidcIdentityLink.restartRecovery')
-  clearOIDCIdentityUnknown(alice)
+  expect(clearOIDCIdentityUnknown(alice, getCredentialOperationClaim(alice)!)).toBe(true)
   await fireEvent.click(button)
   expect(getOIDCIdentityRecoveryOperation(alice)).toBeUndefined()
   expect(hasOIDCIdentityUnknown(alice)).toBe(false)

@@ -1,10 +1,13 @@
 package middleware
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	appconfig "github.com/TomyJan/MoeURL/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,5 +81,42 @@ func TestSameOriginNormalizesOnlyDefaultPortsAndRejectsMissingOrDuplicateOrigin(
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		require.Equal(t, 200, w.Code, origin)
+	}
+}
+
+func TestSameOriginMatchesCanonicalizedPublicURLs(t *testing.T) {
+	tests := []struct {
+		name, configured, request string
+	}{
+		{name: "expanded IPv6 loopback", configured: "http://[0:0:0:0:0:0:0:1]:8080", request: "http://[::1]:8080"},
+		{name: "canonical default HTTPS port", configured: "https://links.example.test:443", request: "https://links.example.test"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			handler := SameOrigin(test.configured)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+			r := httptest.NewRequest(http.MethodPost, test.request+"/api", nil)
+			r.Header.Set("Origin", test.request)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			require.Equal(t, http.StatusNoContent, w.Code)
+		})
+	}
+}
+
+func TestValidatedPublicURLCanonicalizationMatchesOrigin(t *testing.T) {
+	for _, test := range []struct{ name, configured, request, environment string }{
+		{name: "expanded IPv6", configured: "http://[0:0:0:0:0:0:0:1]:8080", request: "http://[::1]:8080", environment: "development"},
+		{name: "leading zero default port", configured: "https://links.example.test:0443", request: "https://links.example.test", environment: "production"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config := appconfig.Config{Env: test.environment, HTTPAddr: ":8080", DatabaseURL: "postgres://localhost/moeurl", StaticDir: "web/dist", SetupToken: strings.Repeat("a", 32), PublicBaseURL: test.configured, OIDCEncryptionKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}
+			require.NoError(t, config.Validate())
+			handler := SameOrigin(config.PublicBaseURL)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+			r := httptest.NewRequest(http.MethodPost, test.request+"/api", nil)
+			r.Header.Set("Origin", test.request)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			require.Equal(t, http.StatusNoContent, w.Code)
+		})
 	}
 }

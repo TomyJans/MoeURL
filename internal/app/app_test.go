@@ -377,6 +377,8 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 	recoveryStarted := make(chan struct{}, 1)
 	recoveryCanceled := make(chan struct{})
 	releaseRecovery := make(chan struct{})
+	releaseRecoveryTask := sync.OnceFunc(func() { close(releaseRecovery) })
+	t.Cleanup(releaseRecoveryTask)
 	auditStarted := make(chan time.Duration, 1)
 	auditCanceled := make(chan struct{})
 	releaseAudit := make(chan struct{})
@@ -479,7 +481,7 @@ func TestAppNewStartsAndWaitsForAllCleanupTasks(t *testing.T) {
 	releaseLoginTask()
 	assertAppTestValuePending(t, shutdownResult, "shutdown completion before session cleanup exits")
 	releaseSessionTask()
-	close(releaseRecovery)
+	releaseRecoveryTask()
 	assertAppTestValuePending(t, shutdownResult, "shutdown before audit cleanup exits")
 	releaseAuditTask()
 	if err := waitForAppTestValue(t, shutdownResult, "shutdown after all cleanup tasks exit"); err != nil {

@@ -1,27 +1,69 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiGet, apiPost } from '@/shared/api/client'
-import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, validateAuthorizationURL, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, clearOIDCIdentityUnknown, setOIDCIdentityInFlight, hasOIDCIdentityUnknown, claimCredentialOperation, getCredentialOperationClaim, releaseCredentialOperation } from './identity-link'
 import { ApiClientError, ApiResponseDecodeError } from '@/shared/api/client'
+import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, validateAuthorizationURL, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, clearOIDCIdentityUnknown, setOIDCIdentityInFlight, hasOIDCIdentityUnknown, claimCredentialOperation, getCredentialOperationClaim, releaseCredentialOperation } from './identity-link'
 import { clearOIDCIdentityRecoveryStatus, discardOIDCIdentityRecoveryOperation, getOIDCIdentityRecoveryOperation, getOIDCIdentityRecoveryStatus, hasOIDCIdentityRecoveryExecuteUnknown, markCredentialOperationUnknown, restartOIDCIdentityRecovery, setOIDCIdentityRecoveryExecuteUnknown, setOIDCIdentityRecoveryStatus } from './identity-link'
 import { clearOIDCIdentityInFlight, clearOIDCIdentityInFlightForEpoch, setOIDCIdentityRecoveryInFlight, setOIDCIdentityRecoveryOperation, hasOIDCIdentityRecoveryOperation } from './identity-link'
 
 vi.mock('@/shared/api/client', async importOriginal => ({ ...await importOriginal<typeof import('@/shared/api/client')>(), apiGet: vi.fn(), apiPost: vi.fn() }))
-const user = '00000000-0000-4000-8000-000000000096'
+let user = ''
+let ownerSequence = 901
+beforeEach(() => { user = `00000000-0000-4000-8000-${String(ownerSequence++).padStart(12, '0')}` })
 const provider = { key: 'company', displayName: 'Company', available: true, linked: false }
 const envelope = (data: unknown) => ({ code: 0, message: 'OK', meta: {}, data })
-afterEach(() => { clearOIDCIdentityUnknown(user); clearOIDCIdentityUnknown('00000000-0000-4000-8000-000000000097'); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { const claim = getCredentialOperationClaim(user); if (claim?.unknown) clearOIDCIdentityUnknown(user, claim); else if (claim) releaseCredentialOperation(claim); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('OIDC identity linking API', () => {
+  it('requires both expected and current unlink claims to be unknown before clearing', () => {
+    const claim = claimCredentialOperation({ userId: user, epoch: 50 }, 'unlink')!
+    expect(clearOIDCIdentityUnknown(user, claim)).toBe(false)
+    expect(getCredentialOperationClaim(user)).toBe(claim)
+    markCredentialOperationUnknown(claim)
+    const expectedKnown = { ...claim, unknown: false }
+    expect(clearOIDCIdentityUnknown(user, expectedKnown)).toBe(false)
+    expect(getCredentialOperationClaim(user)).toBe(claim)
+    expect(clearOIDCIdentityUnknown(user, claim)).toBe(true)
+    expect(getCredentialOperationClaim(user)).toBeUndefined()
+  })
+  it('returns release success only for the current non-unknown token', () => {
+    const first = claimCredentialOperation({ userId: user, epoch: 51 }, 'link')!
+    expect(releaseCredentialOperation(first)).toBe(true)
+    expect(releaseCredentialOperation(first)).toBe(false)
+    const next = claimCredentialOperation({ userId: user, epoch: 52 }, 'password')!
+    expect(releaseCredentialOperation(first)).toBe(false)
+    markCredentialOperationUnknown(next)
+    expect(releaseCredentialOperation(next)).toBe(false)
+    expect(getCredentialOperationClaim(user)).toBe(next)
+    expect(clearOIDCIdentityUnknown(user, undefined as never)).toBe(false)
+    expect(getCredentialOperationClaim(user)).toBe(next)
+  })
+  it.each(['password', 'link'] as const)('rejects direct unlink recovery APIs for a %s unknown claim', async kind => {
+    const claim = claimCredentialOperation({ userId: user, epoch: 44 }, kind)!
+    markCredentialOperationUnknown(claim)
+    const id = 'd9428888-122b-4d2b-9000-1a2b3c4d5e6f'
+    setOIDCIdentityRecoveryOperation(user, id)
+    const callsBefore = vi.mocked(apiPost).mock.calls.length
+    await expect(prepareOIDCIdentityUnlinkRecovery(user, claim)).rejects.toMatchObject({ code: 100001 })
+    await expect(executeOIDCIdentityUnlinkRecovery(user, id, claim)).rejects.toMatchObject({ code: 100001 })
+    expect(restartOIDCIdentityRecovery(user)).toBe(false)
+    expect(discardOIDCIdentityRecoveryOperation(user, claim)).toBe(false)
+    expect(clearOIDCIdentityUnknown(user, claim)).toBe(false)
+    expect(clearOIDCIdentityRecoveryStatus(user, claim)).toBe(false)
+    expect(vi.mocked(apiPost)).toHaveBeenCalledTimes(callsBefore)
+    expect(getCredentialOperationClaim(user)).toBe(claim)
+    expect(hasOIDCIdentityUnknown(user)).toBe(true)
+    expect(getOIDCIdentityRecoveryOperation(user)).toBe(id)
+  })
   it('ignores stale unknown markers and recovery execute updates', () => {
     const old = claimCredentialOperation({ userId: user, epoch: 1 }, 'unlink')!
-    clearOIDCIdentityUnknown(user, old)
+    markCredentialOperationUnknown(old)
+    expect(clearOIDCIdentityUnknown(user, old)).toBe(true)
     const current = claimCredentialOperation({ userId: user, epoch: 2 }, 'password')!
     markCredentialOperationUnknown(old)
     setOIDCIdentityRecoveryExecuteUnknown(user, true, old)
     expect(getCredentialOperationClaim(user)).toBe(current)
     expect(hasOIDCIdentityUnknown(user)).toBe(false)
     expect(hasOIDCIdentityRecoveryExecuteUnknown(user)).toBe(false)
-    clearOIDCIdentityUnknown(user)
     setOIDCIdentityRecoveryExecuteUnknown(user, true)
     expect(hasOIDCIdentityRecoveryExecuteUnknown(user)).toBe(true)
   })
@@ -133,6 +175,30 @@ describe('OIDC identity linking API', () => {
     vi.mocked(apiPost).mockResolvedValueOnce(envelope({ operationId: 'd9428888-122b-4d2b-9000-1a2b3c4d5e60', expiresAt: '2026-12-30T00:05:00Z' }))
     await expect(prepareOIDCIdentityUnlinkRecovery(user, claim)).resolves.toMatchObject({ operationId: 'd9428888-122b-4d2b-9000-1a2b3c4d5e60' })
   })
+  it('clears execute uncertainty only after owner-scoped 340106 and rejects stale-claim mutation', async () => {
+    const claim = claimCredentialOperation({ userId: user, epoch: 31 }, 'unlink')!
+    markCredentialOperationUnknown(claim)
+    const oldID = 'd9428888-122b-4d2b-9000-1a2b3c4d5e6f'
+    setOIDCIdentityRecoveryOperation(user, oldID)
+    setOIDCIdentityRecoveryExecuteUnknown(user, true, claim)
+
+    vi.mocked(apiPost).mockRejectedValueOnce(new ApiClientError(340106, 'conflict'))
+    await expect(executeOIDCIdentityUnlinkRecovery(user, oldID, claim)).rejects.toMatchObject({ code: 340106 })
+    expect(hasOIDCIdentityUnknown(user)).toBe(true)
+    expect(hasOIDCIdentityRecoveryExecuteUnknown(user)).toBe(false)
+    expect(getOIDCIdentityRecoveryStatus(user)).toEqual({ error: false, conflict: true })
+    expect(restartOIDCIdentityRecovery(user)).toBe(true)
+    expect(hasOIDCIdentityUnknown(user)).toBe(true)
+    expect(getOIDCIdentityRecoveryOperation(user)).toBeUndefined()
+
+    expect(clearOIDCIdentityUnknown(user, claim)).toBe(true)
+    const newer = claimCredentialOperation({ userId: user, epoch: 32 }, 'password')!
+    expect(setOIDCIdentityRecoveryStatus(user, claim, true, true)).toBe(false)
+    setOIDCIdentityRecoveryExecuteUnknown(user, true, claim)
+    expect(getCredentialOperationClaim(user)).toBe(newer)
+    expect(hasOIDCIdentityRecoveryExecuteUnknown(user)).toBe(false)
+    expect(getOIDCIdentityRecoveryStatus(user)).toEqual({ error: false, conflict: false })
+  })
   it('atomically restarts only a valid recovery operation and preserves state when capability is missing', () => {
     const claim = claimCredentialOperation({ userId: user, epoch: 11 }, 'unlink')!
     markCredentialOperationUnknown(claim)
@@ -188,7 +254,6 @@ describe('OIDC identity linking API', () => {
     expect(getOIDCIdentityRecoveryOperation(user)).toBe('d9428888-122b-4d2b-9000-1a2b3c4d5e60')
   })
   it('claims credential operations atomically per owner and token-scopes release', () => {
-    clearOIDCIdentityUnknown(user)
     const first = claimCredentialOperation({ userId: user, epoch: 1 }, 'unlink')
     expect(first).toBeTruthy()
     expect(claimCredentialOperation({ userId: user, epoch: 1 }, 'password')).toBeUndefined()
@@ -201,22 +266,18 @@ describe('OIDC identity linking API', () => {
     releaseCredentialOperation(next!)
   })
   it('marks malformed strict DTO as unknown with the original owner even after its epoch changes', async () => {
-    clearOIDCIdentityUnknown(user)
     vi.mocked(apiPost).mockResolvedValueOnce(envelope({ unlinked: true, extra: true }))
     await expect(unlinkOIDCIdentity(user, 'company', { currentPassword: 'old' }, 7)).rejects.toBeInstanceOf(ApiResponseDecodeError)
     expect(hasOIDCIdentityUnknown(user)).toBe(true)
     expect(getCredentialOperationClaim(user)).toMatchObject({ userId: user, epoch: 7, kind: 'unlink', unknown: true })
-    clearOIDCIdentityUnknown(user)
-  })
+    })
   it('does not mark a deterministic business refusal unknown and releases its claim', async () => {
-    clearOIDCIdentityUnknown(user)
     vi.mocked(apiPost).mockRejectedValueOnce(new (await import('@/shared/api/client')).ApiClientError(110101, 'denied', { unknown: true }))
     await expect(unlinkOIDCIdentity(user, 'company', { currentPassword: 'old' }, 8)).rejects.toMatchObject({ code: 110101 })
     expect(hasOIDCIdentityUnknown(user)).toBe(false)
     expect(getCredentialOperationClaim(user)).toBeUndefined()
   })
   it('posts unlink and exact recovery contracts with identity header and blocks link while unresolved', async () => {
-    clearOIDCIdentityUnknown(user)
     vi.mocked(apiPost).mockResolvedValueOnce(envelope({ unlinked: true }))
     await expect(unlinkOIDCIdentity(user, 'company', { currentPassword: 'old' })).resolves.toEqual({ unlinked: true })
     expect(apiPost).toHaveBeenLastCalledWith('/account/oidc/company/unlink', { currentPassword: 'old' }, undefined, { 'X-MoeURL-Expected-User-ID': user })
@@ -229,8 +290,7 @@ describe('OIDC identity linking API', () => {
     await expect(executeOIDCIdentityUnlinkRecovery(user, prepared.operationId)).resolves.toEqual({ recovered: true })
     expect(apiPost).toHaveBeenLastCalledWith('/account/oidc/unlink/recovery/execute', { operationId: prepared.operationId }, undefined, { 'X-MoeURL-Expected-User-ID': user })
     expect(hasOIDCIdentityUnknown(user)).toBe(true)
-    clearOIDCIdentityUnknown(user)
-  })
+    })
   it('reads strict directory with one expected identity header', async () => {
     vi.mocked(apiGet).mockResolvedValue(envelope({ canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] }))
     await expect(getOIDCIdentities(user)).resolves.toEqual({ canLink: true, canUnlink: true, requiresPassword: true, reauthenticationRequired: false, providers: [provider] })

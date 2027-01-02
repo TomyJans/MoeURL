@@ -90,7 +90,9 @@ export function revokeAccountIdentity(client: QueryClient, cancelAllReads = fals
   if (cancelAllReads && getIdentity(client).scope.value.userId) identityCleanupSuppression.add(client)
   client.setQueryData<UserResponse>(['auth', 'me'], { user: { id: '', username: 'guest', nickname: '', group: 'guest', permissions: [] } })
   resetAccountPreferences()
-  client.removeQueries({ queryKey: ['user', 'preferences'] })
+  if (cancelAllReads) {
+    client.removeQueries({ predicate: query => !(query.queryKey[0] === 'auth' && query.queryKey[1] === 'me') })
+  } else client.removeQueries({ queryKey: ['user', 'preferences'] })
   return cancelled
 }
 

@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -82,6 +83,9 @@ func parseOrigin(raw string) (normalizedOrigin, error) {
 		} else {
 			port = "80"
 		}
+	}
+	if ip := net.ParseIP(host); ip != nil && strings.Contains(host, ":") {
+		host = ip.String()
 	}
 	return normalizedOrigin{scheme: scheme, host: host, port: port}, nil
 }

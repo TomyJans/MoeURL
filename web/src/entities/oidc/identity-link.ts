@@ -25,8 +25,8 @@ export interface CredentialOperationOwner { userId: string; epoch: number }
 export interface CredentialOperationClaim extends CredentialOperationOwner { readonly token: number; readonly kind: 'link' | 'unlink' | 'password'; unknown: boolean }
 interface RecoveryState { claim?: CredentialOperationClaim; operationId?: string; recoveryInFlight: boolean; recovered: boolean; executeUnknown: boolean; recoveryError: boolean; recoveryConflict: boolean }
 const recoveryByUser = new Map<string, RecoveryState>()
-let nextCredentialToken = 0
 export const oidcIdentityRecoveryRevision = ref(0)
+let nextCredentialToken = 0
 function changed() { oidcIdentityRecoveryRevision.value += 1 }
 function stateFor(userId: string): RecoveryState {
   let state = recoveryByUser.get(userId)
@@ -42,10 +42,11 @@ export function claimCredentialOperation(owner: CredentialOperationOwner, kind: 
   return claim
 }
 export function getCredentialOperationClaim(userId: string) { return recoveryByUser.get(userId)?.claim }
+export function hasOIDCIdentityUnlinkUnknown(userId: string) { const claim = getCredentialOperationClaim(userId); return claim?.kind === 'unlink' && claim.unknown === true }
 function ownsClaim(claim: CredentialOperationClaim) { return getCredentialOperationClaim(claim.userId)?.token === claim.token }
-export function releaseCredentialOperation(claim: CredentialOperationClaim) {
-  if (!ownsClaim(claim) || claim.unknown) return
-  stateFor(claim.userId).claim = undefined; changed()
+export function releaseCredentialOperation(claim: CredentialOperationClaim): boolean {
+  if (!ownsClaim(claim) || claim.unknown) return false
+  stateFor(claim.userId).claim = undefined; changed(); return true
 }
 export function markCredentialOperationUnknown(claim: CredentialOperationClaim) {
   if (!ownsClaim(claim)) return
@@ -88,15 +89,15 @@ export function clearOIDCIdentityRecoveryStatus(userId: string, claim = getCrede
 export function restartOIDCIdentityRecovery(userId: string): boolean {
   const state = recoveryByUser.get(userId)
   const claim = state?.claim
-  if (!state || !claim?.unknown || !state.operationId || state.executeUnknown || state.recoveryInFlight) return false
+  if (!state || claim?.kind !== 'unlink' || !claim.unknown || !state.operationId || state.executeUnknown || state.recoveryInFlight) return false
   state.operationId = undefined; state.recoveryError = false; state.recoveryConflict = false; changed(); return true
 }
 export function setOIDCIdentityRecoveryInFlight(userId: string, value: boolean) { stateFor(userId).recoveryInFlight = value; changed() }
 /** A recovery receipt may settle only the operation captured before execute began. */
-export function clearOIDCIdentityUnknown(userId: string, expectedClaim?: CredentialOperationClaim): boolean {
-  if (!expectedClaim) { recoveryByUser.delete(userId); changed(); return true }
+export function clearOIDCIdentityUnknown(userId: string, expectedClaim: CredentialOperationClaim): boolean {
+  if (!expectedClaim) return false
   const state = recoveryByUser.get(userId)
-  if (!state?.claim || state.claim.token !== expectedClaim.token) return false
+  if (!state?.claim || expectedClaim.kind !== 'unlink' || expectedClaim.unknown !== true || state.claim.kind !== 'unlink' || state.claim.unknown !== true || state.claim.token !== expectedClaim.token) return false
   state.claim = undefined; state.operationId = undefined; state.recoveryInFlight = false; state.executeUnknown = false; state.recoveryError = false; state.recoveryConflict = false; state.recovered = true; changed(); return true
 }
 export function hasOIDCIdentityRecoveryExecuteUnknown(userId: string) { return recoveryByUser.get(userId)?.executeUnknown === true }
@@ -106,7 +107,7 @@ export function setOIDCIdentityRecoveryExecuteUnknown(userId: string, value: boo
 }
 export function discardOIDCIdentityRecoveryOperation(userId: string, claim: CredentialOperationClaim): boolean {
   const state = recoveryByUser.get(userId)
-  if (!ownsClaim(claim) || !state || state.executeUnknown || state.recoveryInFlight) return false
+  if (claim.kind !== 'unlink' || !ownsClaim(claim) || !state || state.executeUnknown || state.recoveryInFlight) return false
   state.operationId = undefined; changed(); return true
 }
 
@@ -169,7 +170,7 @@ export async function unlinkOIDCIdentity(userId: string, providerKey: string, in
 
 export async function prepareOIDCIdentityUnlinkRecovery(userId: string, claim = getCredentialOperationClaim(userId)): Promise<OIDCIdentityUnlinkRecovery> {
   const state = stateFor(userId)
-  if (!claim || !ownsClaim(claim) || !claim.unknown || state.operationId || state.recoveryInFlight || state.executeUnknown) throw invalidInput()
+  if (!claim || claim.kind !== 'unlink' || !ownsClaim(claim) || !claim.unknown || state.operationId || state.recoveryInFlight || state.executeUnknown) throw invalidInput()
   state.recoveryInFlight = true; changed()
   try {
   const response = await apiPost<unknown>('/account/oidc/unlink/recovery/prepare', {}, undefined, expectedIdentity(userId))
@@ -183,7 +184,7 @@ export async function prepareOIDCIdentityUnlinkRecovery(userId: string, claim = 
 export async function executeOIDCIdentityUnlinkRecovery(userId: string, operationId: string, claim = getCredentialOperationClaim(userId)) {
   const id = prepareSchema.shape.operationId.safeParse(operationId)
   const state = stateFor(userId)
-  if (!id.success || !claim || !ownsClaim(claim) || state.operationId !== operationId || state.recoveryInFlight) throw invalidInput()
+  if (!id.success || !claim || claim.kind !== 'unlink' || !ownsClaim(claim) || !claim.unknown || state.operationId !== operationId || state.recoveryInFlight) throw invalidInput()
   state.recoveryInFlight = true; changed()
   try {
     const response = await apiPost<unknown>('/account/oidc/unlink/recovery/execute', { operationId: id.data }, undefined, expectedIdentity(userId))
@@ -191,7 +192,14 @@ export async function executeOIDCIdentityUnlinkRecovery(userId: string, operatio
     if (!result.success) throw invalidResponse()
     return result.data
   } catch (error) {
-    if (ownsClaim(claim) && isCredentialOperationUncertain(error)) setOIDCIdentityRecoveryExecuteUnknown(userId, true, claim)
+    if (ownsClaim(claim) && error instanceof ApiClientError && error.code === 340106) {
+      // The authenticated owner-scoped server response proves this recovery ID
+      // is missing or expired. The original unlink remains unknown, while this
+      // specific execute can be explicitly discarded and replaced.
+      state.executeUnknown = false
+      state.recoveryConflict = true
+      changed()
+    } else if (ownsClaim(claim) && isCredentialOperationUncertain(error)) setOIDCIdentityRecoveryExecuteUnknown(userId, true, claim)
     throw error
   } finally { if (ownsClaim(claim)) { state.recoveryInFlight = false; changed() } }
 }

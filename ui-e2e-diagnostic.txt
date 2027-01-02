@@ -1,8 +1,0 @@
-UI E2E diagnostic, 2027-01-01
-
-Command: `$env:MOEURL_E2E_WORKERS=4; pnpm test:e2e --workers=4`
-Terminal result: exit 1, `569 passed (31.0m)`. 30 failed.
-
-The E2E app image was built from this worktree at HEAD 942f0569. It does not contain the OIDC unlink HTTP integration or the directory `canUnlink` field. In `test-results/v0.96.0-account-identity-l-*-chromium/error-context.md`, the v0.96 account identity cases show the directory error `无法读取绑定状态，请重试。`; subsequent binding-action clicks time out waiting for a provider action. This run is diagnostic only and does not validate the integrated UI/backend change.
-
-A separate recovery component test for generic 340106 conflict passed 1 file, 66 tests.

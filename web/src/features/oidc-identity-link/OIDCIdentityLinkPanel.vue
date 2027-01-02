@@ -5,14 +5,14 @@
     <v-alert v-if="callbackMessage" type="info" variant="tonal" role="status">{{ t(`oidcIdentityLink.${callbackMessage}`) }}</v-alert>
     <v-progress-linear v-if="eligible && query.isPending.value" indeterminate />
     <v-alert v-if="eligible && unknown" type="warning" variant="tonal" role="status">
-      <p>{{ t('oidcIdentityLink.resultUnknown') }}</p>
-      <p>{{ t('oidcIdentityLink.recoveryWarning') }}</p>
+      <p>{{ isUnlinkUnknown ? t('oidcIdentityLink.resultUnknown') : t('oidcIdentityLink.nonUnlinkResultUnknown') }}</p>
+      <p>{{ isUnlinkUnknown ? t('oidcIdentityLink.recoveryWarning') : t('oidcIdentityLink.nonUnlinkUnknownHelp') }}</p>
       <div class="oidc-identity-link__actions">
-        <v-btn variant="tonal" :disabled="recovering" :loading="recovering" @click="recover">{{ operationId ? t('oidcIdentityLink.executeRecovery') : t('oidcIdentityLink.prepareRecovery') }}</v-btn>
-        <v-btn v-if="canRestartRecovery" variant="text" :disabled="recovering" @click="restartRecovery">{{ t('oidcIdentityLink.restartRecovery') }}</v-btn>
+        <v-btn v-if="isUnlinkUnknown" variant="tonal" :disabled="recovering" :loading="recovering" @click="recover">{{ operationId ? t('oidcIdentityLink.executeRecovery') : t('oidcIdentityLink.prepareRecovery') }}</v-btn>
+        <v-btn v-if="isUnlinkUnknown && canRestartRecovery" variant="text" :disabled="recovering" @click="restartRecovery">{{ t('oidcIdentityLink.restartRecovery') }}</v-btn>
       </div>
-      <p v-if="operationId" role="status">{{ t('oidcIdentityLink.recoveryPrepared') }}</p>
-      <p v-if="recoveryStatus.error" role="alert">{{ t('oidcIdentityLink.recoveryFailed') }}</p>
+      <p v-if="isUnlinkUnknown && operationId" role="status">{{ t('oidcIdentityLink.recoveryPrepared') }}</p>
+      <p v-if="isUnlinkUnknown && recoveryStatus.error" role="alert">{{ t('oidcIdentityLink.recoveryFailed') }}</p>
     </v-alert>
     <v-alert v-if="eligible && !unknown && query.isError.value" type="error" variant="tonal">
       {{ t('oidcIdentityLink.loadFailed') }}
@@ -76,7 +76,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { toast } from 'vue-sonner'
-import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, hasOIDCIdentityUnknown, hasOIDCIdentityUnknownForEpoch, hasOIDCIdentityRecoveryReceipt as hasRecoveryReceipt, getOIDCIdentityRecoveryOperation, getOIDCIdentityRecoveryStatus, setOIDCIdentityRecoveryStatus, clearOIDCIdentityRecoveryStatus, restartOIDCIdentityRecovery, hasOIDCIdentityInFlight, getCredentialOperationClaim, releaseCredentialOperation, hasOIDCIdentityRecoveryExecuteUnknown, clearOIDCIdentityUnknown, oidcIdentityRecoveryRevision, type OIDCIdentityLinkInput, type OIDCIdentityUnlinkInput } from '@/entities/oidc/identity-link'
+import { getOIDCIdentities, startOIDCIdentityLink, navigateOIDCIdentityLink, unlinkOIDCIdentity, prepareOIDCIdentityUnlinkRecovery, executeOIDCIdentityUnlinkRecovery, hasOIDCIdentityUnknown, hasOIDCIdentityUnlinkUnknown, hasOIDCIdentityUnknownForEpoch, hasOIDCIdentityRecoveryReceipt as hasRecoveryReceipt, getOIDCIdentityRecoveryOperation, getOIDCIdentityRecoveryStatus, setOIDCIdentityRecoveryStatus, clearOIDCIdentityRecoveryStatus, restartOIDCIdentityRecovery, hasOIDCIdentityInFlight, getCredentialOperationClaim, releaseCredentialOperation, hasOIDCIdentityRecoveryExecuteUnknown, clearOIDCIdentityUnknown, oidcIdentityRecoveryRevision, type OIDCIdentityLinkInput, type OIDCIdentityUnlinkInput } from '@/entities/oidc/identity-link'
 import { ApiClientError } from '@/shared/api/client'
 import { useAccountIdentity, revokeAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 
@@ -91,6 +91,7 @@ const mounted = ref(true)
 const pending = ref(false)
 const recovering = ref(false)
 const unknown = computed(() => { void oidcIdentityRecoveryRevision.value; return hasOIDCIdentityUnknownForEpoch(props.userId, identity.scope.value.epoch) })
+const isUnlinkUnknown = computed(() => { void oidcIdentityRecoveryRevision.value; return hasOIDCIdentityUnlinkUnknown(props.userId) })
 const operationId = computed(() => { void oidcIdentityRecoveryRevision.value; return getOIDCIdentityRecoveryOperation(props.userId) })
 const recoveryStatus = computed(() => { void oidcIdentityRecoveryRevision.value; return getOIDCIdentityRecoveryStatus(props.userId) })
 const canRestartRecovery = computed(() => recoveryStatus.value.conflict && !!operationId.value && !hasOIDCIdentityRecoveryExecuteUnknown(props.userId))
@@ -101,6 +102,7 @@ const { values, errors, defineField, setErrors, resetForm } = useForm({ initialV
 const [currentPassword] = defineField('currentPassword')
 let requestInput: OIDCIdentityLinkInput | OIDCIdentityUnlinkInput | undefined
 let sequence = 0
+let navigationClaim: { claim: NonNullable<ReturnType<typeof getCredentialOperationClaim>>; owner: { userId: string; epoch: number } } | undefined
 const passwordSchema = z.string().refine(value => value.length > 0 && !/[\uD800-\uDFFF]/u.test(value) && new globalThis.TextEncoder().encode(value).length <= 4096)
 const eligible = computed(() => mounted.value && props.active && !revoked.value && !!props.userId && identity.scope.value.userId === props.userId)
 const queryKey = computed(() => ['account', 'oidc-identities', identity.scope.value.userId, identity.scope.value.epoch] as const)
@@ -143,7 +145,15 @@ watch(identity.scope, (_owner, previous) => {
 }, { flush: 'sync' })
 watch(() => props.active, value => { if (!value) { closeConfirmation(); closeUnlink() } }, { flush: 'sync' })
 watch(query.isError, value => { if (value) { closeConfirmation(); closeUnlink() } }, { flush: 'sync' })
-onBeforeUnmount(() => { mounted.value = false; closeConfirmation(); closeUnlink() })
+function onPageShow(event: globalThis.PageTransitionEvent) {
+  const navigation = navigationClaim
+  if (!event.persisted || !navigation) return
+  if (!navigation.claim || !releaseCredentialOperation(navigation.claim)) return
+  navigationClaim = undefined
+  if (eligible.value && identity.isCurrent(navigation.owner)) void query.refetch()
+}
+globalThis.window.addEventListener('pageshow', onPageShow)
+onBeforeUnmount(() => { mounted.value = false; globalThis.window.removeEventListener('pageshow', onPageShow); closeConfirmation(); closeUnlink() })
 
 /** Drops both form state and the temporary input reference on every closing path. */
 function closeConfirmation() {
@@ -201,10 +211,11 @@ async function submit() {
         releaseCredentialOperation(result.operationClaim)
         return
       }
+      navigationClaim = { claim: result.operationClaim, owner }
       closeConfirmation()
       try { navigateOIDCIdentityLink(result.authorizationUrl) }
       catch {
-        releaseCredentialOperation(result.operationClaim)
+        if (releaseCredentialOperation(result.operationClaim)) navigationClaim = undefined
         toast.error(t('oidcIdentityLink.failed'))
         void query.refetch()
       }
@@ -251,7 +262,7 @@ async function submitUnlink() {
   } finally { input.currentPassword = ''; pending.value = false }
 }
 async function recover() {
-  if (!eligible.value || !unknown.value || recovering.value) return
+  if (!eligible.value || !isUnlinkUnknown.value || recovering.value) return
   const owner = identity.scope.value
   const claim = getCredentialOperationClaim(owner.userId)!
   recovering.value = true; setOIDCIdentityRecoveryStatus(owner.userId, claim, false, false)
@@ -275,7 +286,7 @@ async function recover() {
   } finally { recovering.value = false }
 }
 function restartRecovery() {
-  if (!eligible.value || recovering.value || !canRestartRecovery.value) return
+  if (!eligible.value || !isUnlinkUnknown.value || recovering.value || !canRestartRecovery.value) return
   restartOIDCIdentityRecovery(props.userId)
 }
 </script>
