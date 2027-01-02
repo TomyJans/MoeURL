@@ -15,6 +15,7 @@ import { resetAccountPreferences, useAppPreferences } from './useAppPreferences'
 
 interface IdentityScope { userId: string; epoch: number }
 const identities = new WeakMap<QueryClient, ReturnType<typeof createIdentity>>()
+const identityCleanupSuppression = new WeakSet<QueryClient>()
 
 /** Tracks synchronous cache identity transitions, including a same-account login after guest. */
 function createIdentity(client: QueryClient) {
@@ -28,6 +29,7 @@ function createIdentity(client: QueryClient) {
     const previous = scope.value.userId
     scope.value = { userId, epoch: scope.value.epoch + 1 }
     resetAccountPreferences()
+    if (identityCleanupSuppression.has(client)) { identityCleanupSuppression.delete(client); return }
     if (previous) {
       void client.cancelQueries({ queryKey: accountPreferencesKey(previous) })
       client.removeQueries({ queryKey: accountPreferencesKey(previous) })
@@ -85,9 +87,12 @@ export function useAccountIdentity() {
 /** Revokes identity synchronously; password changes additionally cancel every private data read. */
 export function revokeAccountIdentity(client: QueryClient, cancelAllReads = false) {
   const cancelled = client.cancelQueries(cancelAllReads ? {} : { queryKey: ['auth', 'me'] })
+  if (cancelAllReads && getIdentity(client).scope.value.userId) identityCleanupSuppression.add(client)
   client.setQueryData<UserResponse>(['auth', 'me'], { user: { id: '', username: 'guest', nickname: '', group: 'guest', permissions: [] } })
   resetAccountPreferences()
-  client.removeQueries({ queryKey: ['user', 'preferences'] })
+  if (cancelAllReads) {
+    client.removeQueries({ predicate: query => !(query.queryKey[0] === 'auth' && query.queryKey[1] === 'me') })
+  } else client.removeQueries({ queryKey: ['user', 'preferences'] })
   return cancelled
 }
 

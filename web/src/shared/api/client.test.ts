@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiClientError, apiGet, apiGetPath, apiPost, apiPostPath } from './client'
+import { ApiClientError, ApiResponseDecodeError, apiGet, apiGetPath, apiPost, apiPostPath } from './client'
 
 describe('api client', () => {
+  it('uses a trusted decode error class for invalid envelopes and does not trust response metadata for classification', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: '0', message: 'OK', data: {}, meta: { status: 500 } }))))
+    await expect(apiGet('/health')).rejects.toBeInstanceOf(ApiResponseDecodeError)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 900000, message: 'temporary', data: null, meta: { unknown: true } }))))
+    const businessError = await apiGet('/health').catch((error: unknown) => error)
+    expect(businessError).toBeInstanceOf(ApiClientError)
+    expect(businessError).not.toBeInstanceOf(ApiResponseDecodeError)
+  })
   it.each([null, [], 1, { code: '0', message: 'OK', data: {} }, { code: 0, data: {} }, { code: 0, message: 'OK' }])('rejects structurally invalid success envelopes with a numeric error code', async (payload) => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(payload))))
-    await expect(apiGet('/health')).rejects.toMatchObject({ name: 'ApiClientError', code: 100001, meta: { status: 200 } })
+    await expect(apiGet('/health')).rejects.toMatchObject({ name: 'ApiResponseDecodeError', code: 100001, meta: { status: 200 } })
   })
   afterEach(() => {
     vi.unstubAllGlobals()

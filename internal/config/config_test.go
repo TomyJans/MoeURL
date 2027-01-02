@@ -111,6 +111,9 @@ func TestConfigValidateOIDCConfiguration(t *testing.T) {
 		{name: "development IPv4 loopback HTTP", env: "development", baseURL: "http://127.0.0.1:8080", key: validKey},
 		{name: "development localhost HTTP", env: "development", baseURL: "http://localhost:8080", key: validKey},
 		{name: "development IPv6 loopback HTTP", env: "development", baseURL: "http://[::1]:8080", key: validKey},
+		{name: "expanded IPv6 loopback is canonicalized", env: "development", baseURL: "http://[0:0:0:0:0:0:0:1]:8080", key: validKey},
+		{name: "IPv6 zone is rejected", env: "development", baseURL: "http://[::1%25lo]:8080", key: validKey, wantError: "zone"},
+		{name: "leading zero port is canonicalized", env: "production", baseURL: "https://links.example.com:0443", key: validKey},
 		{name: "missing key", env: "production", baseURL: "https://links.example.com", wantError: "must be configured together"},
 		{name: "missing URL", env: "production", key: validKey, wantError: "must be configured together"},
 		{name: "invalid base64", env: "production", baseURL: "https://links.example.com", key: "not-base64", wantError: "valid Base64"},
@@ -124,6 +127,8 @@ func TestConfigValidateOIDCConfiguration(t *testing.T) {
 		{name: "empty query delimiter", env: "production", baseURL: "https://links.example.com?", key: validKey, wantError: "query"},
 		{name: "fragment", env: "production", baseURL: "https://links.example.com/#callback", key: validKey, wantError: "fragment"},
 		{name: "userinfo", env: "production", baseURL: "https://user@links.example.com", key: validKey, wantError: "userinfo"},
+		{name: "production HTTPS required", env: "production", baseURL: "http://127.0.0.1", key: validKey, wantError: "HTTPS"},
+		{name: "development loopback required", env: "development", baseURL: "http://links.example.com", key: validKey, wantError: "loopback"},
 	}
 
 	for _, test := range tests {
@@ -150,6 +155,12 @@ func TestConfigValidateOIDCConfiguration(t *testing.T) {
 			}
 			if err == nil && test.baseURL != "" && strings.HasSuffix(test.baseURL, "/") && strings.HasSuffix(config.PublicBaseURL, "/") {
 				t.Fatalf("public base URL was not normalized: %q", config.PublicBaseURL)
+			}
+			if err == nil && strings.Contains(test.name, "expanded IPv6") && config.PublicBaseURL != "http://[::1]:8080" {
+				t.Fatalf("public base URL = %q, want canonical IPv6 address", config.PublicBaseURL)
+			}
+			if err == nil && strings.Contains(test.name, "leading zero port") && config.PublicBaseURL != "https://links.example.com" {
+				t.Fatalf("public base URL = %q, want canonical default port omitted", config.PublicBaseURL)
 			}
 		})
 	}

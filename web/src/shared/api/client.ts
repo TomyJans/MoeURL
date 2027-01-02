@@ -16,6 +16,14 @@ export class ApiClientError extends Error {
   }
 }
 
+/** Identifies an untrusted response that failed JSON-envelope decoding. */
+export class ApiResponseDecodeError extends ApiClientError {
+  constructor(message: string, status: number) {
+    super(100001, message, { status })
+    this.name = 'ApiResponseDecodeError'
+  }
+}
+
 const API_BASE = '/api/v1'
 
 /** Performs an authenticated GET request under the versioned API prefix. */
@@ -97,7 +105,7 @@ async function decodeResponse<T>(response: Response): Promise<ApiResponse<T>> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)
     || !Number.isInteger(payload.code) || typeof payload.message !== 'string' || !('data' in payload)
     || (payload.meta !== undefined && (payload.meta === null || typeof payload.meta !== 'object' || Array.isArray(payload.meta)))) {
-    throw new ApiClientError(100001, 'Invalid JSON response', { status: response.status })
+    throw new ApiResponseDecodeError('Invalid JSON response', response.status)
   }
   if (payload.code !== 0) {
     throw new ApiClientError(payload.code, payload.message, payload.meta ?? {})

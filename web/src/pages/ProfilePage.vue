@@ -53,7 +53,7 @@
         </form>
       </section>
 
-      <PasswordChangePanel @session-revoked="identityRevoked = true" />
+      <PasswordChangePanel :key="passwordPanelKey" @session-revoked="identityRevoked = true" />
 
       <OIDCIdentityLinkPanel :key="'oidc-' + currentUser.id" :user-id="currentUser.id" :active="!identityRevoked && currentUser.group !== 'guest' && !currentUserQuery.isError.value" @session-revoked="identityRevoked = true" />
 
@@ -92,6 +92,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { me } from '@/entities/auth/api'
 import { updateProfile } from '@/entities/user/api'
 import { ApiClientError } from '@/shared/api/client'
+import { useAccountIdentity } from '@/shared/preferences/useAccountPreferences'
 import PreferenceSwitcher from '@/shared/preferences/PreferenceSwitcher.vue'
 import { useAvatarText } from '@/shared/user/useAvatarText'
 import ActionToast from '@/shared/feedback/ActionToast.vue'
@@ -105,6 +106,7 @@ import ListPreferencePanel from '@/features/list-preference/ListPreferencePanel.
 
 const { t } = useI18n()
 const queryClient = useQueryClient()
+const accountIdentity = useAccountIdentity()
 const identityRevoked = ref(false)
 onBeforeUnmount(() => { identityRevoked.value = true })
 const ERR_PERMISSION_DENIED_CODE = 120001
@@ -120,6 +122,14 @@ const currentUserQuery = useQuery({
   queryFn: me,
 })
 const currentUser = computed(() => currentUserQuery.data.value?.user)
+const passwordPanelKey = ref('')
+watch(
+  () => [currentUser.value?.id, accountIdentity.scope.value.epoch],
+  ([userId, epoch]) => {
+    if (!identityRevoked.value && userId && userId === accountIdentity.scope.value.userId) passwordPanelKey.value = `password-${userId}-${epoch}`
+  },
+  { immediate: true },
+)
 const currentUserName = computed(() => currentUser.value?.nickname || currentUser.value?.username || 'guest')
 const avatarText = useAvatarText(currentUserName)
 const draftNickname = ref('')

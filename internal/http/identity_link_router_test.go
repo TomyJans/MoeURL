@@ -34,14 +34,18 @@ func (identityLinkRouterPort) Callback(_ context.Context, session, key, code, st
 	return nil
 }
 func TestIdentityLinkRouterRequiresExpectedHeaderOnlyForAPI(t *testing.T) {
-	router := apphttp.NewRouter(apphttp.Dependencies{OIDCIdentityLink: identityLinkRouterPort{}})
+	router := apphttp.NewRouter(apphttp.Dependencies{OIDCIdentityLink: identityLinkRouterPort{}, PublicBaseURL: "http://links.example.test"})
 	for _, tc := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/account/oidc/identities", ""},
 		{"POST", "/api/v1/account/oidc/company/link/start", `{"currentPassword":"password"}`},
 	} {
-		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		r := httptest.NewRequest(tc.method, "http://links.example.test"+tc.path, strings.NewReader(tc.body))
 		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "session"})
 		r.Header.Set("Content-Type", "application/json")
+		if tc.method == http.MethodPost {
+			r.Header.Set("Origin", "http://links.example.test")
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
 		require.Equal(t, 200, w.Code)
@@ -79,9 +83,11 @@ func TestIdentityLinkRouterRealAttemptCallbackWithoutHeader(t *testing.T) {
 	require.NoError(t, err)
 	protocol := &identityLinkRouterProtocol{}
 	service := oidc.NewIdentityLinkService(pool, auth.NewService(pool, time.Hour), protocol, box, "https://links.example.com", false)
-	router := apphttp.NewRouter(apphttp.Dependencies{OIDCIdentityLink: service, CurrentUser: auth.NewService(pool, time.Hour)})
-	r := httptest.NewRequest("POST", "/api/v1/account/oidc/company/link/start", strings.NewReader(`{"currentPassword":" local password "}`))
+	router := apphttp.NewRouter(apphttp.Dependencies{OIDCIdentityLink: service, CurrentUser: auth.NewService(pool, time.Hour), PublicBaseURL: "https://links.example.com"})
+	r := httptest.NewRequest("POST", "https://links.example.com/api/v1/account/oidc/company/link/start", strings.NewReader(`{"currentPassword":" local password "}`))
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "https://links.example.com")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	r.Header.Set("X-MoeURL-Expected-User-ID", actor)
 	r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session.ID})
 	w := httptest.NewRecorder()

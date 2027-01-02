@@ -391,6 +391,24 @@ describe('pages', () => {
     notify.mockRestore()
   })
 
+  it('cancels and removes private cached queries before routing away after self-password reset', async () => {
+    setQueryResult({ data: ref({ meta: { total: 1 }, items: [{
+      id: 'test-account', username: 'alice', nickname: 'Alice', group: 'admin', status: 'active', builtin: false,
+      createdAt: '2026-06-08T00:00:00Z', updatedAt: '2026-06-08T00:00:00Z',
+    }] }) })
+    vi.mocked(resetUserPassword).mockResolvedValueOnce({ reset: true })
+    mount(AdminUsersPage)
+    await fireEvent.click(screen.getByRole('button', { name: 'adminUsers.actions.more' }))
+    await fireEvent.update(screen.getByLabelText('adminUsers.labels.newPassword'), 'new-password-123')
+    await fireEvent.click(screen.getByRole('button', { name: 'adminUsers.resetPassword' }))
+    await vi.waitFor(() => expect(state.queryClient.cancelQueries).toHaveBeenCalledWith({}))
+    const removal = vi.mocked(state.queryClient.removeQueries).mock.calls.find(([filters]) => typeof filters === 'object' && filters !== null && 'predicate' in filters)?.[0] as { predicate?: (query: { queryKey: unknown[] }) => boolean } | undefined
+    expect(removal?.predicate).toBeTypeOf('function')
+    expect(removal?.predicate?.({ queryKey: ['account', 'private-profile', 'test-account'] })).toBe(true)
+    expect(removal?.predicate?.({ queryKey: ['auth', 'me'] })).toBe(false)
+    expect(state.queryClient.cancelQueries).toHaveBeenCalledWith({})
+  })
+
   it('reports user creation failures without exposing raw errors', async () => {
     vi.mocked(createUser).mockRejectedValueOnce(new Error('internal detail'))
     mount(CreateUserPage)

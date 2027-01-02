@@ -45,6 +45,10 @@ const state = vi.hoisted(() => ({
     },
   },
   queryClient: {
+    getQueryData: vi.fn(() => ({ user: { id: 'user-id', username: 'alice', group: 'user', permissions: [] } })),
+    getQueryCache: vi.fn(() => ({ subscribe: vi.fn(() => vi.fn()) })),
+    cancelQueries: vi.fn(),
+    removeQueries: vi.fn(),
     invalidateQueries: vi.fn(),
     setQueryData: vi.fn(),
   },
@@ -154,6 +158,7 @@ describe('ProfilePage', () => {
     state.queryResult.isPending.value = false
     state.queryClient.invalidateQueries.mockReset()
     state.queryClient.setQueryData.mockReset()
+    state.queryClient.getQueryData.mockReturnValue({ user: { id: 'user-id', username: 'alice', group: 'user', permissions: [] } })
     state.mutation = undefined
     vi.mocked(updateProfile).mockClear()
   })

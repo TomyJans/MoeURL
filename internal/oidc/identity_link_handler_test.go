@@ -72,7 +72,7 @@ func TestIdentityLinkHandlerDirectoryFraming(t *testing.T) {
 			require.Equal(t, tc.code, body.Code)
 			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 			if tc.code == 0 {
-				require.Len(t, body.Data, 4)
+				require.Len(t, body.Data, 5)
 				var providers []map[string]any
 				require.NoError(t, json.Unmarshal(body.Data["providers"], &providers))
 				require.Len(t, providers[0], 4)
